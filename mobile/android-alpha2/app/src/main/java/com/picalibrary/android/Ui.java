@@ -26,22 +26,40 @@ final class Ui {
     static { applyPalette(false); }
     private Ui(){}
 
-    static void applyTheme(Context c){dark=ThemeStore.isDark(c);applyPalette(dark);ThemePackStore.applyToUi(c,dark);}
+    static void applyTheme(Context c){dark=ThemeStore.isDark(c);applyPalette(dark);TideTheme.apply(c,dark);MashTheme.apply(c,dark);ThemePackStore.applyToUi(c,dark);}
+    static int contrastInk(int fill){return Color.luminance(fill)>.179?Color.BLACK:Color.WHITE;}
+    static int onPrimary(){return contrastInk(PRIMARY);}
+    // Keep the requested hue whenever possible. This only changes rendered ink, not the stored pack.
+    static int readableInk(int preferred,int background){
+        int fill=opaque(background);
+        if(androidx.core.graphics.ColorUtils.calculateContrast(preferred,fill)>=4.5)return preferred;
+        int end=contrastInk(fill),low=0,high=256;
+        while(high-low>1){
+            int mid=(high+low)/2;
+            int candidate=androidx.core.graphics.ColorUtils.blendARGB(preferred,end,mid/256f);
+            if(androidx.core.graphics.ColorUtils.calculateContrast(candidate,fill)>=4.5)high=mid;
+            else low=mid;
+        }
+        return androidx.core.graphics.ColorUtils.blendARGB(preferred,end,high/256f);
+    }
+    static int favoriteInk(boolean saved){return readableInk(saved?FAVORITE:MUTED,ACTION);}
+    static int actionRadius(Context c){return Math.min(TideTheme.active(c)?20:12,ThemePackStore.cardRadiusDp(c));}
     static boolean dark(){return dark;}
-    static void applyWindow(Activity a){applyTheme(a);Drawable themeBackground=ThemePackStore.backgroundDrawable(a);a.getWindow().getDecorView().setBackground(themeBackground!=null?themeBackground:new ColorDrawable(opaque(BG)));a.getWindow().setStatusBarColor(opaque(BG));a.getWindow().setNavigationBarColor(opaque(BG));int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE;if(!dark)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;a.getWindow().getDecorView().setSystemUiVisibility(flags);}
+    static void applyWindow(Activity a){applyTheme(a);TideTheme.controls(a);Drawable themeBackground=ThemePackStore.backgroundDrawable(a);a.getWindow().getDecorView().setBackground(themeBackground!=null?themeBackground:new ColorDrawable(opaque(BG)));a.getWindow().setStatusBarColor(opaque(BG));a.getWindow().setNavigationBarColor(opaque(BG));int flags=View.SYSTEM_UI_FLAG_LAYOUT_STABLE;if(!dark)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;a.getWindow().getDecorView().setSystemUiVisibility(flags);}
     private static int opaque(int color){return Color.rgb(Color.red(color),Color.green(color),Color.blue(color));}
 
     private static void applyPalette(boolean night){
+        TideTheme.Base classic=TideTheme.previewColors(0,0,night);
+        BG=classic.bg;SURFACE=classic.surface;NAV=classic.nav;ACTION=classic.action;
+        TEXT=classic.text;MUTED=classic.muted;
         if(night){
-            BG=Color.rgb(18,17,22);SURFACE=Color.rgb(30,27,35);NAV=Color.rgb(24,21,29);
-            PRIMARY=Color.rgb(208,188,255);PRIMARY_SOFT=Color.rgb(79,55,139);TEXT=Color.rgb(244,239,247);MUTED=Color.rgb(199,193,204);
+            PRIMARY=Color.rgb(208,188,255);PRIMARY_SOFT=Color.rgb(79,55,139);
             GOOD=Color.rgb(143,213,171);GOOD_SOFT=Color.rgb(24,58,40);WARN=Color.rgb(255,184,108);WARN_SOFT=Color.rgb(74,45,10);BAD=Color.rgb(255,180,171);BAD_SOFT=Color.rgb(96,20,16);
-            ACTION=Color.rgb(43,39,48);OUTLINE=Color.rgb(73,69,79);PLACEHOLDER=Color.rgb(49,45,54);FAVORITE=Color.rgb(255,202,40);
+            OUTLINE=Color.rgb(73,69,79);PLACEHOLDER=Color.rgb(49,45,54);FAVORITE=Color.rgb(255,202,40);
         }else{
-            BG=Color.rgb(246,244,250);SURFACE=Color.WHITE;NAV=Color.rgb(243,241,245);
-            PRIMARY=Color.rgb(103,80,164);PRIMARY_SOFT=Color.rgb(234,221,255);TEXT=Color.rgb(32,30,36);MUTED=Color.rgb(104,99,110);
+            PRIMARY=Color.rgb(103,80,164);PRIMARY_SOFT=Color.rgb(234,221,255);
             GOOD=Color.rgb(38,116,80);GOOD_SOFT=Color.rgb(217,240,226);WARN=Color.rgb(160,90,0);WARN_SOFT=Color.rgb(255,240,214);BAD=Color.rgb(179,38,30);BAD_SOFT=Color.rgb(249,222,220);
-            ACTION=Color.rgb(231,228,234);OUTLINE=Color.rgb(121,116,126);PLACEHOLDER=Color.rgb(235,232,239);FAVORITE=Color.rgb(232,170,0);
+            OUTLINE=Color.rgb(121,116,126);PLACEHOLDER=Color.rgb(235,232,239);FAVORITE=Color.rgb(143,82,0);
         }
     }
 
@@ -56,8 +74,9 @@ final class Ui {
     static void stylePill(TextView v,Context c,String label,int bg,int fg){v.setText(LocalizedText.ui(c,label));v.setTextColor(fg);v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);v.setBackground(rounded(bg,14,c));v.setPadding(dp(c,10),dp(c,5),dp(c,10),dp(c,5));}
     static Drawable pressable(Context c,int fill,int radius){
         android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
-        states.addState(new int[]{-android.R.attr.state_enabled},rounded(SURFACE,radius,c));
-        states.addState(new int[]{android.R.attr.state_focused},outlined(fill,PRIMARY,radius,c));
+        ReaderMenu menu=c instanceof ReaderActivity?ReaderMenu.of(c):null;
+        states.addState(new int[]{-android.R.attr.state_enabled},rounded(menu==null?SURFACE:menu.surface,radius,c));
+        states.addState(new int[]{android.R.attr.state_focused},outlined(fill,menu==null?PRIMARY:menu.accent,radius,c));
         states.addState(new int[]{},rounded(fill,radius,c));
         int ink=(PRIMARY & 0x00ffffff)|0x37000000;
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ink),states,rounded(Color.WHITE,radius,c));
@@ -65,7 +84,9 @@ final class Ui {
     private static android.content.res.ColorStateList actionText(){
         return new android.content.res.ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,PRIMARY});
     }
-    static Button button(Context c,String label,View.OnClickListener action,boolean compact){Button b=new Button(c);b.setText(LocalizedText.ui(c,label));b.setAllCaps(false);b.setTextColor(actionText());b.setTextSize(compact?13f:14f);b.setMinWidth(dp(c,48));b.setMinimumWidth(dp(c,48));b.setMinHeight(dp(c,compact?44:48));b.setMinimumHeight(dp(c,compact?44:48));b.setStateListAnimator(null);b.setBackground(new android.graphics.drawable.InsetDrawable(pressable(c,ACTION,Math.min(12,ThemePackStore.cardRadiusDp(c))),dp(c,1)));b.setPadding(dp(c,compact?10:14),dp(c,7),dp(c,compact?10:14),dp(c,7));b.setOnClickListener(action);return b;}
+    static Button button(Context c,String label,View.OnClickListener action,boolean compact){Button b=new Button(c);b.setText(LocalizedText.ui(c,label));b.setAllCaps(false);ReaderMenu menu=c instanceof ReaderActivity?ReaderMenu.of(c):null;
+        b.setTextColor(menu!=null&&menu.override?new android.content.res.ColorStateList(
+            new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{menu.muted,menu.accent}):actionText());b.setTextSize(compact?13f:14f);b.setMinWidth(dp(c,48));b.setMinimumWidth(dp(c,48));b.setMinHeight(dp(c,compact?44:48));b.setMinimumHeight(dp(c,compact?44:48));b.setStateListAnimator(null);b.setBackground(new android.graphics.drawable.InsetDrawable(pressable(c,menu==null?ACTION:menu.action,actionRadius(c)),dp(c,1)));b.setPadding(dp(c,compact?10:14),dp(c,7),dp(c,compact?10:14),dp(c,7));b.setOnClickListener(action);return b;}
     static Button foldHeader(Context c,String label,boolean primary,View.OnClickListener action){
         Button b=new Button(c);b.setText(LocalizedText.ui(c,label));b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);
         b.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);b.setOnClickListener(action);

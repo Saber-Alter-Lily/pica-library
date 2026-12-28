@@ -13,6 +13,10 @@ final class StarAccessStore {
     private StarAccessStore(){}
 
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(PREFS,Context.MODE_PRIVATE);}
+    // This label describes a recorded account check, never entitlement to read a pack.
+    static boolean hasAccountProof(Context c){
+        return userId(c)>0&&!user(c).isEmpty()&&!verifiedAt(c).isEmpty()&&AUTH_METHOD.equals(authMethod(c));
+    }
     static boolean enabled(Context c){return OfficialBuildGate.isOfficial(c)&&userId(c)>0&&!user(c).isEmpty()&&AUTH_METHOD.equals(authMethod(c));}
     static String user(Context c){return prefs(c).getString("github_user","").trim();}
     static long userId(Context c){return prefs(c).getLong("github_user_id",0L);}

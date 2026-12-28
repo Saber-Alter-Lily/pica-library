@@ -4,6 +4,12 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class WorkVariantResolverTest {
+    @Test public void distinctSequenceNumbersAreNotUploadVariants(){
+        UnifiedCatalogStore.Entry a=comic("a","Harbor 052","Artist");
+        assertTrue(WorkVariantResolver.structureConflict(a,comic("b","Harbor 053 [English]","Artist")));
+        assertFalse(WorkVariantResolver.structureConflict(a,comic("c","Harbor ５２ [Digital]","Artist")));
+        assertFalse(WorkVariantResolver.structureConflict(a,comic("d","Harbor 052 v2","Artist")));
+    }
     private UnifiedCatalogStore.Entry comic(String id,String title,String author,String... alternates){
         UnifiedCatalogStore.Entry entry=new UnifiedCatalogStore.Entry(id,title,author);
         for(String value:alternates)entry.alternateTitles.add(value);

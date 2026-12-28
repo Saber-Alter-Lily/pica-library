@@ -20,8 +20,11 @@ public final class TaskCenterActivity extends LocaleAwareActivity {
         DownloadView(MobileTaskRegistryStore.DownloadRef ref,WorkInfo info){this.ref=ref;this.info=info;}
     }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();private final Handler main=new Handler(Looper.getMainLooper());private final AtomicBoolean refreshInFlight=new AtomicBoolean(false);private LinearLayout content;private boolean destroyed;
-    private final Runnable poll=new Runnable(){public void run(){refresh();if(!destroyed)main.postDelayed(this,1200);}};
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);Ui.applyWindow(this);render();main.post(poll);}
+    private boolean visible;
+    private final Runnable poll=()->refresh();
+    @Override protected void onStart(){super.onStart();visible=true;main.post(poll);}
+    @Override protected void onStop(){visible=false;main.removeCallbacks(poll);super.onStop();}
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);Ui.applyWindow(this);render();content.addView(Ui.text(this,LocalizedText.ui(this,"正在读取任务…","Loading tasks…","タスクを読み込み中…"),14,Ui.MUTED,false));}
     private Button button(String label,android.view.View.OnClickListener action){return Ui.button(this,label,action,false);}
     private LinearLayout actions(Button...buttons){LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);for(Button button:buttons){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,Ui.dp(this,8),Ui.dp(this,8),0);row.addView(button,p);}return row;}
     private void render(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(0,i.getSystemWindowInsetTop(),0,i.getSystemWindowInsetBottom());return i;});LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.addView(Ui.button(this,"‹ 返回",v->finish(),true));bar.addView(Ui.text(this,"后台任务",22,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(Ui.BG);content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(Ui.dp(this,12),Ui.dp(this,8),Ui.dp(this,12),Ui.dp(this,24));scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);root.requestApplyInsets();}
@@ -34,8 +37,19 @@ public final class TaskCenterActivity extends LocaleAwareActivity {
         WorkInfo favorite=currentWork(manager.getWorkInfosForUniqueWork(FavoriteImportJobs.UNIQUE_NAME).get(5,TimeUnit.SECONDS),"favorite-import",FavoriteImportJobs.UNIQUE_NAME);
         WorkInfo bootstrap=currentWork(manager.getWorkInfosForUniqueWork(PicaBootstrapJobs.UNIQUE_NAME).get(5,TimeUnit.SECONDS),"pica-bootstrap",PicaBootstrapJobs.UNIQUE_NAME);
         WorkInfo recommendation=currentWork(manager.getWorkInfosForUniqueWork(NativeRecommendationJobs.UNIQUE_NAME).get(5,TimeUnit.SECONDS),"recommendation",NativeRecommendationJobs.UNIQUE_NAME);
-        runOnUiThread(()->show(downloads,favorite,bootstrap,recommendation));
-    }catch(Exception ignored){}finally{refreshInFlight.set(false);}});}
+        runOnUiThread(()->{
+            refreshInFlight.set(false);
+            if(!visible||destroyed)return;
+            show(downloads,favorite,bootstrap,recommendation);
+            main.postDelayed(poll,1200);
+        });
+    }catch(Exception failure){runOnUiThread(()->{
+            refreshInFlight.set(false);
+            if(!visible||destroyed)return;
+            content.removeAllViews();
+            content.addView(Ui.text(this,LocalizedText.ui(this,"暂时无法读取任务，请重试。","Cannot load tasks. Try again.","タスクを読み込めません。"),14,Ui.MUTED,false));
+            content.addView(button(LocalizedText.ui(this,"重试","Retry","再試行"),v->{v.setEnabled(false);refresh();}));
+        });}});}
 
     private WorkInfo currentWork(List<WorkInfo> values,String scope,String id){
         String expected=MobileTaskRegistryStore.workId(this,scope,id);
@@ -182,7 +196,7 @@ public final class TaskCenterActivity extends LocaleAwareActivity {
         LinearLayout head=new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(Ui.text(this,"下载任务",18,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));
-        head.addView(Ui.button(this,"已下载",v->startActivity(new android.content.Intent(this,DownloadsActivity.class)),true));
+        head.addView(Ui.button(this,"已下载",v->startActivity(new android.content.Intent(this,DownloadsActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP|android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)),true));
         content.addView(head);
         int shown=0;
         for(DownloadView view:downloads){

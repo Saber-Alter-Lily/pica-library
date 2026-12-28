@@ -31,6 +31,9 @@ final class UnifiedFilterStore {
         spec.categories.addAll(copy(preferences.getStringSet(prefix+"categories",new HashSet<>())));
         spec.favoriteOnly=preferences.getBoolean(prefix+"favorite",false);
         spec.shelfOnly=preferences.getBoolean(prefix+"shelf",false);
+        spec.bookmarkedOnly=preferences.getBoolean(prefix+"bookmarked",false);
+        int seen=preferences.getInt(prefix+"manual-seen",-1);
+        spec.seen=seen==0||seen==1?Boolean.valueOf(seen==1):null;
         int finished=preferences.getInt(prefix+"finished",-1);spec.finished=finished<0?null:finished==1;
         try{spec.tagMode=UnifiedLibraryFilter.TagMode.valueOf(preferences.getString(prefix+"tag-mode",UnifiedLibraryFilter.TagMode.ANY.name()));}catch(Exception ignored){}
         try{spec.sort=UnifiedLibraryFilter.Sort.valueOf(preferences.getString(prefix+"sort",UnifiedLibraryFilter.Sort.LATEST.name()));}catch(Exception ignored){}
@@ -48,6 +51,8 @@ final class UnifiedFilterStore {
             .putStringSet(V2+"categories",new HashSet<>(spec.categories))
             .putBoolean(V2+"favorite",false)
             .putBoolean(V2+"shelf",spec.shelfOnly)
+            .putBoolean(V2+"bookmarked",spec.bookmarkedOnly)
+            .putInt(V2+"manual-seen",spec.seen==null?-1:spec.seen?1:0)
             .putInt(V2+"finished",spec.finished==null?-1:spec.finished?1:0)
             .putString(V2+"tag-mode",spec.tagMode.name())
             .putString(V2+"sort",spec.sort.name())

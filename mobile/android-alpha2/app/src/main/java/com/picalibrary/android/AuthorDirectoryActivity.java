@@ -23,18 +23,29 @@ public final class AuthorDirectoryActivity extends LocaleAwareActivity {
         super.onCreate(saved);
         Ui.applyWindow(this);
         focusComicId=safe(getIntent().getStringExtra("comicId"));
+        AuthorWorksCache.Snapshot warm=AuthorWorksCache.peek(this);
+        if(warm!=null)snapshot=warm.authors;
+        if(saved==null && openSingle(snapshot))return;
         render();
         loadSnapshot();
     }
     private void render(){LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(0,i.getSystemWindowInsetTop(),0,i.getSystemWindowInsetBottom());return i;});LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(Ui.dp(this,8),Ui.dp(this,6),Ui.dp(this,8),Ui.dp(this,4));bar.addView(Ui.button(this,"‹ 返回",v->finish(),true));bar.addView(Ui.text(this,"作者",22,Ui.TEXT,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(bar);search=new EditText(this);search.setSingleLine(true);search.setHint(LocalizedText.ui("搜索作者 / 别名 / 社团"));Ui.styleField(search,this);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.setMargins(Ui.dp(this,14),Ui.dp(this,4),Ui.dp(this,14),Ui.dp(this,4));root.addView(search,sp);ScrollView scroll=new ScrollView(this);list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(Ui.dp(this,10),Ui.dp(this,2),Ui.dp(this,10),Ui.dp(this,24));scroll.addView(list);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){renderList();}public void afterTextChanged(Editable e){}});renderList();}
+    private boolean openSingle(AuthorConceptStore.Snapshot data){
+        if(data==null || focusComicId.isEmpty() || isFinishing())return false;
+        List<AuthorConceptStore.Concept> authors=data.forComic(focusComicId);
+        if(authors.size()!=1)return false;
+        startActivity(new Intent(this,AuthorWorksActivity.class).putExtra("authorConceptId",authors.get(0).id));
+        finish();
+        return true;
+    }
     private void loadSnapshot(){
         final int generation=++loadGeneration;
         worker.submit(()->{
-            UnifiedCatalogStore.Snapshot catalog=UnifiedCatalogStore.load(this);
-            EhSemanticStore.Snapshot semantics=EhSemanticStore.load(this);
-            AuthorConceptStore.Snapshot next=AuthorConceptStore.build(catalog,semantics);
+            AuthorConceptStore.Snapshot next=AuthorWorksCache.read(this).authors;
             runOnUiThread(()->{
                 if(destroyed||generation!=loadGeneration)return;
+                if(snapshot==next)return;
+                if(snapshot==null && search.length()==0 && openSingle(next))return;
                 snapshot=next;
                 renderList();
             });

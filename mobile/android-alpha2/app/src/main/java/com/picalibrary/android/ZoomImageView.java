@@ -9,7 +9,7 @@ import android.view.ScaleGestureDetector;
 import android.widget.ImageView;
 
 final class ZoomImageView extends ImageView {
-    interface NavigationListener { void onPrevious(); void onNext(); void onCenterTap(); }
+    interface NavigationListener { void onSwipe(int direction); void onTap(float x,float y); void onCenterTap(); }
     private final Matrix matrix = new Matrix();
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector gestureDetector;
@@ -29,10 +29,19 @@ final class ZoomImageView extends ImageView {
         });
         gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e){return true;}
-            @Override public boolean onSingleTapConfirmed(MotionEvent e){if(navigationListener==null)return true;if(scale>1.03f){navigationListener.onCenterTap();return true;}float x=e.getX();if(x<getWidth()*.28f)navigationListener.onPrevious();else if(x>getWidth()*.72f)navigationListener.onNext();else navigationListener.onCenterTap();return true;}
+            @Override public boolean onSingleTapConfirmed(MotionEvent e){
+                if(navigationListener==null)return true;
+                if(scale>1.03f){navigationListener.onCenterTap();return true;}
+                // Use the viewport, not a variable-height strip page, for one-handed taps.
+                android.view.View root=getRootView();
+                int[] pos=new int[2];root.getLocationOnScreen(pos);
+                navigationListener.onTap(e.getX()/Math.max(1,getWidth()),
+                        (e.getRawY()-pos[1])/Math.max(1,root.getHeight()));
+                return true;
+            }
             @Override public boolean onDoubleTap(MotionEvent e){if(scale>1.05f)resetZoom();else{float factor=2f/scale;scale=2f;matrix.postScale(factor,factor,e.getX(),e.getY());constrain();setImageMatrix(matrix);}return true;}
             @Override public boolean onScroll(MotionEvent e1,MotionEvent e2,float dx,float dy){if(scale<=1.03f)return false;matrix.postTranslate(-dx,-dy);translateX-=dx;translateY-=dy;constrain();setImageMatrix(matrix);return true;}
-            @Override public boolean onFling(MotionEvent e1,MotionEvent e2,float vx,float vy){if(pagerManaged)return false;if(scale>1.03f||navigationListener==null||e1==null||e2==null)return false;float dx=e2.getX()-e1.getX();if(Math.abs(dx)<getWidth()*.18f||Math.abs(vx)<500f)return false;if(dx<0)navigationListener.onNext();else navigationListener.onPrevious();return true;}
+            @Override public boolean onFling(MotionEvent e1,MotionEvent e2,float vx,float vy){if(pagerManaged)return false;if(scale>1.03f||navigationListener==null||e1==null||e2==null)return false;float dx=e2.getX()-e1.getX();if(Math.abs(dx)<getWidth()*.18f||Math.abs(vx)<500f)return false;navigationListener.onSwipe(dx<0?1:-1);return true;}
         });
     }
     void setNavigationListener(NavigationListener listener){navigationListener=listener;}

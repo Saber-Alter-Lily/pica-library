@@ -270,3 +270,5 @@ Primary flow:
 - QR codes and payment destinations remain application-owned.
 - Theme content never executes.
 - Desktop and Android validate independently and fail closed to the built-in appearance.
+
+Android v58 optional extension: the fourth slot is Settings, with legacy filename nav-connect.webp. Each of nav-library, nav-recommend, nav-online and nav-connect may add a transparent assets/<base>-selected.webp. Missing selected files reuse their normal icons. Keep the original nine files for backward compatibility. On Android choose navigation.iconScale small / standard / large for 18 / 20 / 44 dp respectively. Selected portraits are not required by desktop or legacy clients.

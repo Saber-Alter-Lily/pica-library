@@ -5,6 +5,15 @@ import java.util.*;
 import org.junit.Test;
 
 public class UnifiedLibraryFilterTest {
+    @org.junit.Test public void cachedSearchKeepsFieldBoundariesOrderAndFallback(){
+        UnifiedCatalogStore.Entry a=new UnifiedCatalogStore.Entry("a","Blue","Sky");
+        a.tags.add("FOREST");a.categories.add("旅行");a.canonicalAuthor="青空";
+        UnifiedCatalogStore.Entry b=new UnifiedCatalogStore.Entry("b","Blue Sky","unknown");
+        UnifiedLibraryFilter.SearchIndex index=new UnifiedLibraryFilter.SearchIndex(java.util.Arrays.asList(a,b));
+        java.util.List<UnifiedCatalogStore.Entry> rows=java.util.Arrays.asList(b,a,new UnifiedCatalogStore.Entry("c","Blue","Blue"));
+        for(String q:new String[]{"blue"," sky ","BLUESKY","blue sky","FOREST","旅行","青空","",null,"blue"+(char)0+"sky"})
+            org.junit.Assert.assertEquals(UnifiedLibraryFilter.searchWithin(rows,q),index.search(rows,q));
+    }
     @Test public void repeatedlySelectingRandomUsesAStableLocalOrder(){LibraryShuffleExamples.main(new String[0]);}
 
     @Test public void randomAfterFilteringDoesNotChangeMembershipAndClearingFiltersKeepsTheSeed(){

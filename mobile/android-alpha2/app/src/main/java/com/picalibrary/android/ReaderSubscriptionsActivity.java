@@ -10,9 +10,10 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class ReaderSubscriptionsActivity extends LocaleAwareActivity {
-    private static final ExecutorService io=Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.Executor io=ReaderRoundLedger.subscriptionIo;
     private int generation;private boolean partial;
     private LinearLayout tabs; private TextView status,empty;
+    private Button manageButton,returnToLibrary;
     private RecyclerView books; private UnifiedComicCollectionAdapter cards; private Button refresh;
     private String selected=""; private Map<String,String> authors=Collections.emptyMap();
     private List<ReaderRoundLedger.Entry> inbox=Collections.emptyList();
@@ -52,11 +53,17 @@ public final class ReaderSubscriptionsActivity extends LocaleAwareActivity {
         Button back=Ui.button(this,"‹",v->finish(),true);back.setContentDescription(t("返回","Back","戻る"));back.setPadding(0,0,0,0);bar.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
         TextView title=Ui.text(this,t("订阅更新","Updates","購読の新着"),21,Ui.TEXT,true);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         refresh=Ui.button(this,t("刷新","Refresh","更新"),v->scan(true),true);bar.addView(refresh);
-        bar.addView(Ui.button(this,t("管理","Manage","管理"),v->manage(),true));
+        manageButton=Ui.button(this,t("管理","Manage","管理"),v->manage(),true);
+        bar.addView(manageButton);
         HorizontalScrollView scroller=new HorizontalScrollView(this);scroller.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(this);scroller.addView(tabs);layout.addView(scroller);
         status=Ui.text(this,"",12,Ui.MUTED,false);status.setPadding(dp(4),dp(6),0,dp(3));layout.addView(status);
         empty=Ui.text(this,"",15,Ui.MUTED,false);empty.setGravity(Gravity.CENTER);empty.setPadding(dp(8),dp(45),dp(8),0);layout.addView(empty);
+        returnToLibrary=Ui.button(this,t("返回书库","Back to library","本棚に戻る"),v->finish(),true);
+        returnToLibrary.setVisibility(View.GONE);
+        LinearLayout.LayoutParams backSize=new LinearLayout.LayoutParams(-2,-2);
+        backSize.gravity=Gravity.CENTER_HORIZONTAL;backSize.topMargin=dp(14);
+        layout.addView(returnToLibrary,backSize);
         books=new RecyclerView(this);books.setItemAnimator(null);books.setClipToPadding(false);
         int mode=UnifiedComicCollectionAdapter.normalizeMode(getSharedPreferences("alpha81-ui",MODE_PRIVATE).getInt("collectionMode",UnifiedComicCollectionAdapter.MODE_GRID_MEDIUM));
         books.setLayoutManager(mode==0?new LinearLayoutManager(this):new GridLayoutManager(this,mode));
@@ -99,16 +106,32 @@ public final class ReaderSubscriptionsActivity extends LocaleAwareActivity {
             visible.add(b);alerts+=g.chapters.size();
         }
         int count=visible.size();status.setText(t(count+" 本 · "+alerts+" 条待看",count+" works · "+alerts+" unread",count+" 作品 · 未読 "+alerts)+(partial?t(" · 部分来源待检查"," · Some sources unchecked"," · 一部未確認"):""));
+        if(count>0)status.append(t("  ·  轻点阅读，长按管理","  ·  Tap to read, hold for options","  ·  タップで読む、長押しで操作"));
         empty.setText(t(selected.isEmpty()?"暂无待看更新":"这位作者暂无待看更新","No unread updates","未読の更新はありません"));empty.setVisibility(count==0?View.VISIBLE:View.GONE);
+        boolean first=authors.isEmpty() && inbox.isEmpty();
+        tabs.setVisibility(first?View.GONE:View.VISIBLE);
+        status.setVisibility(first?View.GONE:View.VISIBLE);
+        refresh.setVisibility(first?View.GONE:View.VISIBLE);
+        manageButton.setVisibility(first?View.GONE:View.VISIBLE);
+        returnToLibrary.setVisibility(first?View.VISIBLE:View.GONE);
+        if(first)empty.setText(t("还没有订阅作者\n\n打开漫画详情，点作者旁的「＋ 订阅」。\n新作和新章节会出现在这里。",
+                "No subscriptions yet.\n\nTap + Subscribe beside an author in comic details. New works and chapters appear here.",
+                "購読中の作者はいません。\n\n作品詳細で作者の横の「＋ 購読」をタップすると、新作と新しい話がここに表示されます。"));
         cards.replace(visible);if(newFilter && count!=0)books.scrollToPosition(0);
     }
     private void bindCard(UnifiedComicCollectionAdapter.Holder h,UnifiedCatalogStore.Entry b){
         Group g=groups.get(b.id);if(g==null)return;ReaderRoundLedger.Entry e=g.first();int n=g.chapters.size();
         h.author.setText(authors.getOrDefault(e.author,b.displayAuthor()));h.tags.setVisibility(View.GONE);
         String first=e.chapter==0?t("新作","New work","新作"):t("第 "+e.chapter+" 章","Ch. "+e.chapter,"第 "+e.chapter+" 話");
-        h.state.setText(t(n+" 条待看",n+" unread","未読 "+n)+" · ▶ "+first);h.state.setTextColor(Ui.PRIMARY);h.state.setMaxLines(2);h.state.setVisibility(View.VISIBLE);
-        h.play.setText("⋯");h.play.setVisibility(View.VISIBLE);h.play.setContentDescription(t("更新操作","Update options","操作")+" · "+b.title);h.play.setOnClickListener(v->options(e));
+        String pending=t(n+" 条待看",n+" unread","未読 "+n);
+        boolean narrow=cards.mode()==UnifiedComicCollectionAdapter.MODE_GRID_SMALL;
+        String caption=narrow&&e.chapter>0?t("第"+e.chapter+"章","Ch."+e.chapter,e.chapter+"話"):first;
+        h.state.setText(caption+(n>1?(narrow?"\n":" · ")+pending:""));
+        h.state.setTextColor(Ui.PRIMARY);h.state.setMaxLines(narrow?3:2);h.state.setVisibility(View.VISIBLE);
         h.itemView.setOnLongClickListener(v->{options(e);return true;});
+        androidx.core.view.ViewCompat.replaceAccessibilityAction(h.itemView,
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                t("更新操作","Update options","操作")+" · "+b.title,(view,args)->view.performLongClick());
     }
     private void open(String id,boolean read){
         Group g=groups.get(id);if(g==null)return;ReaderRoundLedger.Entry e=g.first();

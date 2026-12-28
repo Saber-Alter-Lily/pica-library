@@ -1,0 +1,96 @@
+name: Android v58 signed candidate and in-place gate
+on:
+  push:
+    branches: [codex/android-v58-library]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.event.repository.private == false && github.repository == 'Saber-Alter-Lily/pica-library' && github.ref == 'refs/heads/codex/android-v58-library'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Fetch and verify public production v57
+        env:
+          EXPECTED_CERT: 64fb87dc7d8bd6bc7b2cec92cc8c83fad3afe8cfb07591a2e53d53cbd3ab2f9d
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          curl -fL --retry 3 https://github.com/Saber-Alter-Lily/pica-library/releases/download/android-preview/Pica-Library-Android-v57.apk -o "$RUNNER_TEMP/v57.apk"
+          echo "9aba0bb64be0d05af42e2fdd71c56113728bb959d306f2038ce54e177d6cfd8e  $RUNNER_TEMP/v57.apk" | sha256sum -c -
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/apksigner" verify --print-certs "$RUNNER_TEMP/v57.apk" > "$RUNNER_TEMP/old-cert"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/old-cert"
+      - name: Verify unit suite and release source inputs
+        working-directory: mobile/android-alpha2
+        run: gradle :app:testDebugUnitTest --no-daemon --max-workers=2
+      - name: Build production v58 without exporting signing material
+        working-directory: mobile/android-alpha2
+        env:
+          ANDROID_PREVIEW_KEYSTORE_B64: ${{ secrets.ANDROID_PREVIEW_KEYSTORE_B64 }}
+          ANDROID_PREVIEW_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_PREVIEW_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$ANDROID_PREVIEW_KEYSTORE_B64" && test -n "$ANDROID_PREVIEW_KEYSTORE_PASSWORD"
+          export ANDROID_PREVIEW_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/v58-keystore.XXXXXXXX")"
+          trap 'rm -f -- "$ANDROID_PREVIEW_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_PREVIEW_KEYSTORE_B64" | base64 --decode > "$ANDROID_PREVIEW_KEYSTORE_PATH"
+          unset ANDROID_PREVIEW_KEYSTORE_B64
+          gradle :app:assembleRelease --no-daemon
+      - name: Match package, certificate and version
+        run: |
+          set -euo pipefail
+          mkdir candidate
+          apk=candidate/Pica-Library-Android-v58.apk
+          cp mobile/android-alpha2/app/build/outputs/apk/release/app-release.apk "$apk"
+          for f in theme-pack-creator-prompt.txt theme-pack-spec-v1.txt; do
+            unzip -p "$apk" "assets/$f" | cmp - "web/$f"
+          done
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/v58-badging"
+          grep -F "package: name='com.picalibrary.android' versionCode='58' versionName='0.5.1.2'" "$RUNNER_TEMP/v58-badging"
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/new-cert"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/new-cert"
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/new-cert")
+          test "$cert" = 64fb87dc7d8bd6bc7b2cec92cc8c83fad3afe8cfb07591a2e53d53cbd3ab2f9d
+          printf '%s\n' "$cert" > candidate/Pica-Library-Android-Preview.cert-sha256
+      - name: Allow KVM for disposable emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Upgrade actual v57 to v58 and verify synthetic persisted bookmark
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: bash scripts/test-android-v57-v58-data.sh
+      - name: Generate manifest only after upgrade gate
+        run: |
+          cd candidate
+          sha=$(sha256sum Pica-Library-Android-v58.apk | cut -d' ' -f1)
+          jq -n --arg sha "$sha" '{versionCode:58,versionName:"0.5.1.2",apkUrl:"https://github.com/Saber-Alter-Lily/pica-library/releases/download/android-preview/Pica-Library-Android-v58.apk",sha256:$sha,minimumSupportedVersionCode:42,releaseNotes:"新增 JM 在线阅读与三来源标签整理、页内书签、手动标记看过、作者页缓存及排序。迦勒底为可选装扮，支持导出制作包和本地检查。请直接覆盖安装，不要卸载旧版。"}' > android-update.json
+          jq -n --arg sha "$sha" --arg src "$GITHUB_SHA" --arg cert "$(cat Pica-Library-Android-Preview.cert-sha256)" --arg run "$GITHUB_RUN_ID" '{versionCode:58,versionName:"0.5.1.2",packageName:"com.picalibrary.android",sourceSha:$src,apkSha256:$sha,signerCertificateSha256:$cert,actionsRunId:$run,upgradeFromVersionCode:57,syntheticBookmarkPreserved:true}' > BUILD_TRANSPARENCY.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pica-Android-v58-verified
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 5

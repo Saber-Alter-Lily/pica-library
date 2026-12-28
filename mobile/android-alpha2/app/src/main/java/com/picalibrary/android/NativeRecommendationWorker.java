@@ -12,6 +12,7 @@ import androidx.work.*;
 /** Builds a mobile-native Recommendation V3 cycle without depending on Desktop. */
 public final class NativeRecommendationWorker extends Worker {
     static final String KEY_PHASE="phase",KEY_DONE="done",KEY_TOTAL="total";
+    static final String KEY_NO_UNSEEN="noUnseen";
     private static final String CHANNEL="native-recommendation";
     private boolean pauseAnnounced;
     private volatile String lastPhase="正在准备手机推荐";
@@ -24,7 +25,7 @@ public final class NativeRecommendationWorker extends Worker {
             NativeRecommendationStore.Snapshot snapshot=NativeRecommendationEngine.build(getApplicationContext(),(phase,done,total)->{
                 lastPhase=phase;lastDone=done;lastTotal=total;
                 Data data=new Data.Builder().putString(KEY_PHASE,phase).putInt(KEY_DONE,done).putInt(KEY_TOTAL,total).build();setProgressAsync(data);setForegroundAsync(foreground(phase,done,total));
-            },this::checkpoint);
+            },this::checkpoint,getInputData().getBoolean(NativeRecommendationJobs.LOCAL_ONLY,false));
             if(!snapshot.available()&&NativeRecommendationPolicy.readinessRank(snapshot.candidateCount)==0){
                 return Result.failure(new Data.Builder().putString(KEY_PHASE,"候选池不足："+snapshot.candidateCount+" 本").putInt(KEY_DONE,snapshot.candidateCount).putInt(KEY_TOTAL,NativeRecommendationPolicy.TARGET_POOL).build());
             }
@@ -32,7 +33,10 @@ public final class NativeRecommendationWorker extends Worker {
             return Result.success(new Data.Builder().putString(KEY_PHASE,"手机原生 Recommendation V3 已更新").putInt(KEY_DONE,snapshot.batches.size()).putInt(KEY_TOTAL,NativeRecommendationPolicy.MAX_BATCHES).build());
         }catch(NativeRecommendationEngine.NoUnseenWorks empty){
             // This is a legitimate shortage, not a transient network exception or a new round.
-            return Result.failure(new Data.Builder().putString(KEY_PHASE,empty.getMessage()).build());
+            NativeRecommendationJobs.complete(getApplicationContext());
+            String message=LocalizedText.ui(getApplicationContext(),"暂无新作品，当前推荐不变。",
+                    "No new matches. Recommendations unchanged.","新しい候補がないため、現在のおすすめを維持します。");
+            return Result.success(new Data.Builder().putBoolean(KEY_NO_UNSEEN,true).putString(KEY_PHASE,message).build());
         }catch(Exception e){
             String message=e.getMessage()==null?"手机推荐生成失败":e.getMessage();
             if(isStopped())return Result.failure(new Data.Builder().putString(KEY_PHASE,NativeRecommendationJobs.paused(getApplicationContext())?"推荐生成已暂停":"推荐生成已取消").build());

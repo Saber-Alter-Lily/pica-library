@@ -12,6 +12,51 @@ import org.json.*;
 /** Append/update session ledger. ReaderProgress remains the latest-bookmark authority. */
 final class ReadingHistoryStore {
     static final int MAX_SESSIONS=5000;
+    static String displayChapter(String number,String title,int order){
+        if(title.equals(String.valueOf(order)))return number;
+        if(title.matches("(?i)^(第 *[0-9０-９一二三四五六七八九十百千万零〇两]+ *[章話话回卷集]|chapter *[0-9]+|ch[.] *[0-9]+).*"))return title;
+        return number+" · "+title;
+    }
+    private static String normalized(String value){
+        return java.text.Normalizer.normalize(value==null?"":value,java.text.Normalizer.Form.NFKC)
+                .toLowerCase(Locale.ROOT).trim();
+    }
+    private static final java.util.regex.Pattern CHAPTER_NUMBER=java.util.regex.Pattern.compile(
+        "^(?:第\\s*0*([0-9]+)\\s*[章话話回卷集]|(?:chapter\\s*|ch\\.\\s*)0*([0-9]+)(?![0-9]))");
+    private static final java.util.regex.Pattern DIGITS=java.util.regex.Pattern.compile("[0-9]+");
+    static String numericKey(String digits){
+        int i=0;
+        while(i<digits.length()-1&&digits.charAt(i)=='0')i++;
+        return digits.substring(i);
+    }
+    static String visibleNumber(String title,int order){
+        java.util.regex.Matcher m=CHAPTER_NUMBER.matcher(title);
+        if(m.find())return m.group(1)!=null?m.group(1):m.group(2);
+        if(order>0)return String.valueOf(order);
+        return DIGITS.matcher(title).matches()?numericKey(title):"";
+    }
+    static String chapterQuery(String query){
+        return normalized(query).replaceAll("第\\s*([0-9]+)\\s*[章话話回卷集]"," #$1 ")
+                .replaceAll("(?<![a-z0-9])(?:chapter\\s*|ch\\.\\s*)([0-9]+)(?![a-z0-9])"," #$1 ").trim();
+    }
+    static java.util.function.Predicate<Session> search(String query){
+        String[] terms=chapterQuery(query).split("\\s+");
+        return item->{
+            String work=normalized(item.title)+" "+normalized(item.author);
+            String chapter=normalized(item.chapterTitle);
+            for(String term:terms){
+                boolean explicit=term.startsWith("#");
+                String number=explicit?term.substring(1):term;
+                if(DIGITS.matcher(number).matches()){
+                    if(!numericKey(number).equals(visibleNumber(chapter,item.chapterOrder))&&(explicit||!work.contains(term)))return false;
+                }else if(!work.contains(term)&&!chapter.contains(term))return false;
+            }
+            return true;
+        };
+    }
+    static boolean matches(List<Session> sessions,String query){
+        return sessions.stream().anyMatch(search(query));
+    }
     static final class Session {
         final String sessionId;String comicId="",chapterId="",title="",author="",chapterTitle="",providerId="",sourceKind="",startedAt="",lastReadAt="",deviceId="";int chapterOrder,firstPage,lastPage;boolean legacySnapshot;
         Session(String sessionId){this.sessionId=sessionId;}

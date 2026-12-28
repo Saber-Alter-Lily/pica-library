@@ -4,6 +4,38 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 final class ReaderPolicy {
+    static int tapDelta(int layout,int mode,float x,float y){
+        if(layout==2)return 0;
+        if(layout==1)return y<.30f?-1:y>.70f?1:0;
+        int edge=x<.28f?-1:x>.72f?1:0;
+        return mode==1?-edge:edge;
+    }
+    static int volumeDelta(int mapping,boolean down,int repeats){
+        if(mapping==2||repeats!=0)return 0;
+        return down!=(mapping==1)?1:-1;
+    }
+    static int scrollPage(int first,int last,int center,int current,int count,
+                          boolean moving,boolean canUp,boolean canDown){
+        if(first<0||last<first||last>=count)return current;
+        // Layout-only passes (image resizing, jump, restore) must not override a visible target.
+        if(!moving&&current>=first&&current<=last)return current;
+        if(!canDown&&canUp&&last==count-1)return last;
+        if(!canUp&&first==0)return first;
+        return center>=first&&center<=last?center:first;
+    }
+    static int pageIndex(String text,int count){
+        if(text==null||count<=0)return -1;
+        String value=text.trim();
+        if(value.isEmpty())return -1;
+        long page=0;
+        for(int i=0;i<value.length();i++){
+            int digit=Character.digit(value.charAt(i),10);
+            if(digit<0)return -1;
+            page=page*10+digit;
+            if(page>count)return -1;
+        }
+        return (int)page-1;
+    }
     static int clampPage(int page, int count) { return Math.max(0, Math.min(page, Math.max(0, count - 1))); }
     static String hash(String input) {
         try {

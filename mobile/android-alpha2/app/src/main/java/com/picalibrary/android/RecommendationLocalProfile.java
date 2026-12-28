@@ -42,7 +42,7 @@ final class RecommendationLocalProfile {
         if(remoteSnapshot==null)remoteSnapshot=new JSONObject();
         JSONObject remoteCounts=remoteSnapshot.optJSONObject("counts");
         int remoteFavorites=remoteCounts==null?0:remoteCounts.optInt("favorites",0),localFavorites=0;
-        for(UnifiedCatalogStore.Entry entry:catalog.entries())if(entry.favorite)localFavorites++;
+        for(UnifiedCatalogStore.Entry entry:catalog.entries())if(entry.favorite&&!RecommendationSources.experimental(entry))localFavorites++;
         boolean localLifetimeAuthoritative=localFavorites>0&&(remoteFavorites<=0||localFavorites>=Math.ceil(remoteFavorites*0.90d));
         if(!localLifetimeAuthoritative){
             JSONArray remote=remoteSnapshot.optJSONArray("inferred");
@@ -56,22 +56,46 @@ final class RecommendationLocalProfile {
 
         List<UnifiedCatalogStore.Entry> positives=new ArrayList<>();
         for(UnifiedCatalogStore.Entry entry:catalog.entries())
-            if((entry.favorite||RecommendationFeedbackStore.isLiked(app,entry.id))&&!RecommendationPolicyStore.tasteExcluded(remoteSnapshot,entry.id))positives.add(entry);
+            if(!RecommendationSources.experimental(entry)&&(entry.favorite||RecommendationFeedbackStore.isLiked(app,entry.id))&&!RecommendationPolicyStore.tasteExcluded(remoteSnapshot,entry.id))positives.add(entry);
         if(positives.isEmpty())return new JSONArray(merged.values());
 
         MobileTagRegistry registry=null;try{registry=MobileTagRegistry.load(app);}catch(Exception ignored){}
+        EhSemanticStore.Snapshot semantics=null;
         LinkedHashMap<String,Signal> local=new LinkedHashMap<>();
         for(UnifiedCatalogStore.Entry entry:positives){
             add(local,"AUTHOR",entry.displayAuthor(),entry.displayAuthor(),"CREATOR_ENTITY",entry.id);
             for(String category:entry.categories)add(local,"CATEGORY",category,category,"CATEGORY",entry.id);
-            for(String raw:entry.tags){
+            boolean eh=entry.id.startsWith("eh:")||"eh".equalsIgnoreCase(entry.providerId)||"exh".equalsIgnoreCase(entry.providerId);
+            if(eh&&semantics==null)semantics=EhSemanticStore.load(app);
+            EhSemanticStore.Record record=eh?semantics.byComicId.get(entry.id):null;
+            // E-H's catalog list strips namespaces. Never count it alongside the
+            // original evidence: an artist called "glasses" isn't a topic.
+            Collection<String> tags=entry.tags;
+            if(record!=null&&!record.rawTags.isEmpty()){
+                tags=new ArrayList<>(record.rawTags.size());
+                for(EhSemanticStore.Tag tag:record.rawTags)tags.add(tag.canonical);
+            }
+            for(String raw:tags){
                 String type="TAG",key=raw,label=raw,facet="RAW_TAG";
+                if(eh&&TagVocabulary.namespaceSeparator(raw)>0){
+                    EhSemanticStore.Tag tag=UnifiedInterestResolver.flatTag(raw);
+                    if(!tag.namespace.isEmpty()){
+                        if(registry==null)continue;
+                        UnifiedInterestResolver.Signal signal=UnifiedInterestResolver.resolveEhTag(tag,registry,null);
+                        if(signal==null||!signal.eligible)continue;
+                        add(local,"FANDOM_IP".equals(signal.facet)?"FANDOM":"TAG",signal.key,
+                                signal.facet.startsWith("FANDOM_")?signal.label:TagVocabulary.label(signal.label),
+                                signal.facet,entry.id);
+                        continue;
+                    }
+                }
                 if(registry!=null){
-                    MobileTagRegistry.Resolved resolved=registry.resolve(raw);
+                    MobileTagRegistry.Resolved resolved=UnifiedInterestResolver.topic(raw,registry);
                     if(resolved.safetyBlocked())continue;
                     if(resolved.resolved){
                         if(!resolved.canonicalKey.isEmpty())key=resolved.canonicalKey;
-                        if(!resolved.canonicalLabel.isEmpty())label=resolved.canonicalLabel;
+                        if(!resolved.canonicalLabel.isEmpty())label=resolved.facet.startsWith("FANDOM_")
+                                ?resolved.canonicalLabel:TagVocabulary.label(resolved.canonicalLabel);
                         if(!resolved.facet.isEmpty())facet=resolved.facet;
                         if("FANDOM_IP".equals(resolved.facet))type="FANDOM";
                     }

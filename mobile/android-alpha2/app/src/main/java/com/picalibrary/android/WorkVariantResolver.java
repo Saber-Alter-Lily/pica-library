@@ -263,7 +263,14 @@ final class WorkVariantResolver {
     private static Map<String,Set<String>> structure(UnifiedCatalogStore.Entry entry){
         Map<String,Set<String>> out=new LinkedHashMap<>();collectStructure(out,entry.title);for(String value:entry.alternateTitles)collectStructure(out,value);return out;
     }
+    private static final Pattern SERIES_NUMBER=Pattern.compile("^(.+?)([0-9]+)$");
+    private static boolean numberedSeriesConflict(String a,String b){
+        Matcher left=SERIES_NUMBER.matcher(cleanTitle(a)),right=SERIES_NUMBER.matcher(cleanTitle(b));
+        return left.matches()&&right.matches()&&left.group(1).equals(right.group(1))
+                &&!left.group(2).replaceFirst("^0+(?=\\d)","").equals(right.group(2).replaceFirst("^0+(?=\\d)",""));
+    }
     static boolean structureConflict(UnifiedCatalogStore.Entry left,UnifiedCatalogStore.Entry right){
+        if(numberedSeriesConflict(left.title,right.title))return true;
         Map<String,Set<String>> a=structure(left),b=structure(right);
         for(Map.Entry<String,Set<String>> item:a.entrySet()){
             Set<String> other=b.get(item.getKey());if(other==null||other.isEmpty())continue;

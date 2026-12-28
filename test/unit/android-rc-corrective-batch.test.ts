@@ -61,7 +61,7 @@ describe('Android RC corrective batch', () => {
             'mobile/android-alpha2/app/src/main/java/com/picalibrary/android/NativeRecommendationEngine.java'
         )
         expect(engine).toContain('ReaderRoundPlanner.plan(')
-        expect(engine).toContain('RecommendationPolicyStore.matches(c,target.optString')
+        expect(engine).toContain('RecommendationPolicyStore.matchesTarget(c,target.optString')
         expect(engine).toContain('ledger.clocks()')
         expect(engine).not.toMatch(/allowRecent|cycleAuthorCap=target|cooldownForNextCycle/)
         // Executable examples enforce 6+6, both shortage cases, and the two full-round cooldown.
@@ -72,10 +72,10 @@ describe('Android RC corrective batch', () => {
         const dialog = read(
             'mobile/android-alpha2/app/src/main/java/com/picalibrary/android/RecommendationItemControlDialog.java'
         )
-        expect(dialog).toContain('更多推荐此作者')
+        expect(dialog).toContain('多推荐这位作者')
         expect(dialog).toContain('本次想看此作者')
-        expect(dialog).toContain('减少推荐此作者')
-        expect(dialog).toContain('屏蔽此作者')
+        expect(dialog).toContain('少推荐这位作者')
+        expect(dialog).toContain('屏蔽这位作者')
     })
 
     it('shares long-press contextual selection across Library and Shelves', () => {

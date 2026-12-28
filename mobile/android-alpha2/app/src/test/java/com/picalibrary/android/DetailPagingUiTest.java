@@ -37,7 +37,9 @@ public class DetailPagingUiTest {
         }
     }
     @Test public void firstPageNeverDisguisesAChapterJump(){
-        Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+        // The detached button uses a resumed activity; attaching a window also
+        // initializes an unrelated Bluetooth binder missing from API 32 shadows.
+        Activity a=Robolectric.buildActivity(Activity.class).create().start().resume().get();
         Button b=new Button(a);
         List<BridgeClient.ChapterItem> chapters=Arrays.asList(
             new BridgeClient.ChapterItem("a","Sky",1,3),new BridgeClient.ChapterItem("b","River",2,1));
@@ -55,7 +57,9 @@ public class DetailPagingUiTest {
         assertEquals("Sky · 第一章",ReaderActivity.readerHeading("Sky","第一章",2));
     }
     @Test public void chapterEndReusesTheForwardButtonAndClearsItsTarget(){
-        Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+        // The detached button uses a resumed activity; attaching a window also
+        // initializes an unrelated Bluetooth binder missing from API 32 shadows.
+        Activity a=Robolectric.buildActivity(Activity.class).create().start().resume().get();
         Button b=new Button(a);
         List<BridgeClient.ChapterItem> chapters=Arrays.asList(
                 new BridgeClient.ChapterItem("a","Sky",1,3),

@@ -6,7 +6,7 @@ const root = path.resolve(import.meta.dirname, '../..')
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
 
 describe('Android independent recommendation runtime and sync UI', () => {
-    it('keeps Library actions visible instead of hiding them behind an overflow menu', () => {
+    it('keeps history and shelves visible and connects the compact menu to display and refresh', () => {
         const home = read(
             'mobile/android-alpha2/app/src/main/java/com/picalibrary/android/HomeActivity.java'
         )
@@ -14,14 +14,25 @@ describe('Android independent recommendation runtime and sync UI', () => {
             home.indexOf('private void library()'),
             home.indexOf('private void chooseLibrarySort()')
         )
-        expect(library).toContain('compact("书架"')
-        expect(library).toContain('compact("显示"')
-        expect(library).toContain(
-            'Ui.iconButton(this,R.drawable.ic_refresh_24,"刷新书库"'
-        )
-        expect(library).toContain(
-            'titleRow(p,"我的书库",history,shelfButton,display,refresh)'
-        )
+        const header = home.slice(home.indexOf('private void libraryHeader('), home.indexOf('private void quiet('))
+        const options = home.slice(home.indexOf('private void libraryOptions()'), home.indexOf('private void library()'))
+        const display = home.slice(home.indexOf('private void chooseCollectionMode()'), home.indexOf('private void shelfOptions('))
+        expect(library).toContain('compact("历史",v->startActivity(new Intent(this,HistoryActivity.class)))')
+        expect(library).toContain('compact("书架",v->{showingShelves=true;show();syncShelves();})')
+        expect(library).toContain('Button more=compact("⋯",v->libraryOptions())')
+        expect(library).toContain('libraryHeader(p,history,shelfButton,more)')
+        expect(header).toContain('new View[]{history,shelf,more}')
+        expect(header).toContain('actions.addView(v,params)')
+        expect(header).toContain('row.addView(actions)')
+        expect(header).toContain('scroll.addView(actions)')
+        expect(options).toMatch(/options\.addView\(SettingsRow\.row\(this,LocalizedText\.ui\(this,"显示"[^\n]+v->\{dialog\.dismiss\(\);chooseCollectionMode\(\);/)
+        expect(display).toContain('int[] modes={0,2,3,5}')
+        expect(display).toContain('collectionMode=modes[which]')
+        expect(display).toContain('prefs.edit().putInt("collectionMode",collectionMode).apply()')
+        expect(display).toContain('d.dismiss();show()')
+        expect(options).toContain('View sync=SettingsRow.row(this,LocalizedText.ui(this,"刷新书库"')
+        expect(options).toContain('if(!libraryRefreshing)refreshLibrary(true)')
+        expect(options).toContain('options.addView(sync);dialog.setView(options);dialog.show()')
         expect(library).not.toContain('compact("⋮"')
         expect(library).not.toContain('showLibraryMenu()')
     })
@@ -164,13 +175,22 @@ describe('Android independent recommendation runtime and sync UI', () => {
         expect(policy).toContain('setItemDisposition')
         expect(policy).toContain('tasteExcludedComicIds')
         expect(policy).toContain('itemDispositions')
-        expect(dialog).toContain('保留收藏，但不用于推荐口味')
-        expect(dialog).toContain('已经看过')
-        expect(dialog).toContain('已经拥有')
-        expect(dialog).toContain('重复上传')
-        expect(dialog).toContain('暂时不想看（30 天）')
+        expect(dialog).toContain('new RecommendationItemControlDialog(activity,entry,onChanged).mainMenu()')
+        expect(dialog).toMatch(/menu\.add\(t\("作品状态与隐藏…"[^\n]+this::work\)/)
+        const work = dialog.slice(dialog.indexOf('private void work()'), dialog.indexOf('private static boolean authorBlocked'))
+        expect(work).toContain('if(book.favorite)')
+        expect(work).toContain('boolean excluded=RecommendationPolicyStore.tasteExcluded(a,book.id)')
+        expect(work).toContain('menu.add(excluded?t("恢复用于推荐口味"')
+        expect(work).toMatch(/t\("保留收藏，不计入口味"[^\n]+\(\)->\{\s*RecommendationPolicyStore\.setTasteExcluded\(a,book\.id,!excluded\);/)
+        expect(work).not.toMatch(/setSentiment\(|setFavorite\(|book\.favorite\s*=|"dislike"/)
+        expect(work).toContain('disposition(menu,"already_seen",t("标为已看过"')
+        expect(work).toContain('disposition(menu,"already_owned",t("标为已拥有"')
+        expect(work).toContain('disposition(menu,"duplicate",t("标为重复上传"')
+        expect(work).toContain('disposition(menu,"temporary",t("暂时隐藏 30 天"')
+        expect(work).toContain('RecommendationPolicyStore.setItemDisposition(a,book.id,kind,!active,30)')
+        expect(policy).toContain('Instant.now().plusSeconds(days*86400L)')
         expect(detail).toContain('RecommendationItemControlDialog.show')
-        expect(home).toContain('icon(feedback,"⚙"')
+        expect(home).toMatch(/icon\(feedback,R\.drawable\.action_options,LocalizedText\.ui\(this,"更多"[^\n]+v->RecommendationItemControlDialog\.show\(this,target,this::show\)/)
         expect(home).toContain(
             'RecommendationPolicyStore.setItemDisposition(this,item.comicId,"already_seen"'
         )

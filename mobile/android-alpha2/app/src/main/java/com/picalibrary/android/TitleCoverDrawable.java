@@ -109,7 +109,7 @@ final class TitleCoverDrawable extends Drawable {
             String text=title.isEmpty()?"···":title;
             lines=StaticLayout.Builder.obtain(text,0,text.length(),ink,204)
                     .setIncludePad(false).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END)
-                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build();
+                    .build();
         }
         c.translate(46,199-lines.getHeight()/2f);lines.draw(c);
         c.restoreToCount(checkpoint);

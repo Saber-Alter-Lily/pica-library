@@ -43,6 +43,12 @@ final class RecommendationProgressPanel extends LinearLayout {
         detail=Ui.text(context,"",12,Ui.MUTED,false);detail.setPadding(0,Ui.dp(context,5),0,Ui.dp(context,4));addView(detail);
         progressHost=new FrameLayout(context);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,Ui.dp(context,32));addView(progressHost,hp);
         bar=new ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(ColorStateList.valueOf(ThemePackStore.progressFill(context)));bar.setProgressBackgroundTintList(ColorStateList.valueOf(ThemePackStore.progressTrack(context)));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,Ui.dp(context,7),Gravity.CENTER_VERTICAL);bp.setMargins(Ui.dp(context,2),0,Ui.dp(context,2),0);progressHost.addView(bar,bp);
+        if(MashTheme.illustrated(context)){
+            hp.height=Ui.dp(context,46);bp.leftMargin=Ui.dp(context,51);
+            bar.setProgressTintList(ColorStateList.valueOf(Ui.PRIMARY));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.ACTION));
+            progressHost.addView(ChaldeaArt.fou(context),new FrameLayout.LayoutParams(Ui.dp(context,46),Ui.dp(context,46),Gravity.LEFT|Gravity.CENTER_VERTICAL));
+        }
         progressHead=new ImageView(context);Drawable head=ThemePackStore.mascotHeadDrawable(context);if(head!=null)progressHead.setImageDrawable(head);progressHead.setScaleType(ImageView.ScaleType.FIT_CENTER);FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(Ui.dp(context,26),Ui.dp(context,26));ip.gravity=Gravity.CENTER_VERTICAL;progressHost.addView(progressHead,ip);progressHead.setVisibility(GONE);if(ThemePackStore.progressSparkle(context))progressHead.setElevation(Ui.dp(context,4));
         actions=new LinearLayout(context);actions.setOrientation(HORIZONTAL);actions.setGravity(Gravity.CENTER_VERTICAL);
         pause=Ui.button(context,"暂停",v->NativeRecommendationJobs.pause(context),true);
@@ -77,7 +83,9 @@ final class RecommendationProgressPanel extends LinearLayout {
         setControls(false,false,false);progressHead.setVisibility(GONE);
         if(state.failed){setVisibility(VISIBLE);bar.setIndeterminate(false);bar.setProgress(0);phase.setText(LocalizedText.ui("推荐生成失败"));detail.setText(state.detail.isEmpty()?LocalizedText.ui("请检查网络后重新生成；上一轮推荐仍然可用。"):state.detail);return;}
         setVisibility(GONE);
-        if(sawActive&&!finishedDispatched&&state.succeeded){finishedDispatched=true;if(onFinished!=null)onFinished.run();}
+        if(sawActive&&!finishedDispatched&&state.succeeded){finishedDispatched=true;if(state.noUnseen){
+            android.widget.Toast.makeText(getContext(),state.detail,android.widget.Toast.LENGTH_SHORT).show();
+        }else if(onFinished!=null)onFinished.run();}
     }
 
     private void setControls(boolean canPause,boolean canResume,boolean canCancel){
@@ -98,11 +106,28 @@ final class RecommendationProgressPanel extends LinearLayout {
             if(ws==WorkInfo.State.ENQUEUED)return new State(true,false,false,"等待开始生成…","正在等待网络或系统调度。",0,0);
             if(ws==WorkInfo.State.BLOCKED)return new State(true,false,false,"等待任务条件…","满足运行条件后会自动继续。",0,0);
             if(ws==WorkInfo.State.FAILED)return new State(false,true,false,"",text==null?"":text,done,total);
-            if(ws==WorkInfo.State.SUCCEEDED)return new State(false,false,true,"",text==null?"":text,done,total);
+            if(ws==WorkInfo.State.SUCCEEDED)return completed(data);
             return new State(false,false,false,"","",0,0);
         }catch(Exception e){return null;}
     }
 
     private static String progressDetail(int done,int total){if(total<=0)return "正在处理…";int percent=(int)Math.round(done*100d/Math.max(1,total));return done+" / "+total+" · "+Math.max(0,Math.min(100,percent))+"%";}
-    private static final class State{final boolean active,failed,succeeded;final String phase,detail;final int done,total;State(boolean active,boolean failed,boolean succeeded,String phase,String detail,int done,int total){this.active=active;this.failed=failed;this.succeeded=succeeded;this.phase=phase;this.detail=detail;this.done=done;this.total=total;}}
+    static State completed(Data data){
+        String detail=data.getString(NativeRecommendationWorker.KEY_PHASE);
+        return new State(false,false,true,"",detail==null?"":detail,
+                data.getInt(NativeRecommendationWorker.KEY_DONE,0),data.getInt(NativeRecommendationWorker.KEY_TOTAL,0),
+                data.getBoolean(NativeRecommendationWorker.KEY_NO_UNSEEN,false));
+    }
+    static final class State{
+        final boolean active,failed,succeeded,noUnseen;
+        final String phase,detail;
+        final int done,total;
+        State(boolean active,boolean failed,boolean succeeded,String phase,String detail,int done,int total){
+            this(active,failed,succeeded,phase,detail,done,total,false);
+        }
+        State(boolean active,boolean failed,boolean succeeded,String phase,String detail,int done,int total,boolean noUnseen){
+            this.active=active;this.failed=failed;this.succeeded=succeeded;this.phase=phase;this.detail=detail;
+            this.done=done;this.total=total;this.noUnseen=noUnseen;
+        }
+    }
 }

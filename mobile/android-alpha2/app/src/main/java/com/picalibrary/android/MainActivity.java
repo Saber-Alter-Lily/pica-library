@@ -205,7 +205,7 @@ public class MainActivity extends LocaleAwareActivity {
     }
 
     private void renderUnifiedLibrary(GridView grid,TextView status,UnifiedCatalogStore.Snapshot snapshot,String sourceLabel){
-        unifiedSnapshot=snapshot;List<UnifiedCatalogStore.Entry> all=snapshot.entries();unifiedFacets=UnifiedLibraryFilter.facets(all);UnifiedLibraryFilter.Spec applied=librarySpec.copy();applied.text=query;List<UnifiedCatalogStore.Entry> visible=UnifiedLibraryFilter.apply(all,applied);
+        unifiedSnapshot=snapshot;List<UnifiedCatalogStore.Entry> all=snapshot.entries();unifiedFacets=UnifiedLibraryFilter.facets(all);UnifiedLibraryFilter.Spec applied=librarySpec.copy();applied.text=query;List<UnifiedCatalogStore.Entry> visible=PersonalReadingMarks.filterLibrary(this,all,applied);
         if(unifiedGridAdapter!=null)unifiedGridAdapter.close();unifiedGridAdapter=new UnifiedComicGridAdapter(this,visible,entry->openUnified(entry.id,entry.title,entry.displayAuthor()));grid.setAdapter(unifiedGridAdapter);
         String filter=(query.isEmpty()&&librarySpec.activeCount()==0)?"":" · 已筛选";status.setText(visible.size()+" / "+all.size()+LocalizedText.ui(" 部 · ")+sourceLabel+filter);
     }

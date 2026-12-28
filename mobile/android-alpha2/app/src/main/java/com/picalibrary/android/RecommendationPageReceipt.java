@@ -12,7 +12,12 @@ final class RecommendationPageReceipt {
     private static final ExecutorService writes=Executors.newSingleThreadExecutor();
     private static Future<?> pending;
     static synchronized void enqueue(Context context,NativeRecommendationStore.Snapshot snapshot,List<NativeRecommendationStore.Item> page){
-        pending=writes.submit(()->NativeRecommendationStore.acknowledgePage(context,snapshot,page));
+        long stamp=System.currentTimeMillis();
+        pending=writes.submit(()->{
+            NativeRecommendationStore.acknowledgePage(context,snapshot,page);
+            try{RecommendationHistory.get(context).remember(snapshot,page,stamp);}
+            catch(android.database.SQLException failure){android.util.Log.w("RecHistory","History unavailable");}
+        });
     }
     static void flush() throws Exception{Future<?> p; synchronized(RecommendationPageReceipt.class){p=pending;}if(p!=null)p.get();}
     static void afterDraw(Activity activity,View container,NativeRecommendationStore.Snapshot current,BooleanSupplier stillCurrent){

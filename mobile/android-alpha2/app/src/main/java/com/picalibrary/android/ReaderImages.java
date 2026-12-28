@@ -11,7 +11,7 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
+
 
 /** Persistent encoded-page cache shared by Desktop/WebDAV/Pica/E-H. Explicit phone downloads are decoded in place. */
 final class ReaderImages implements AutoCloseable {
@@ -20,12 +20,65 @@ final class ReaderImages implements AutoCloseable {
         volatile boolean cancelled;
         volatile HttpURLConnection connection;
         Future<?> future;
-        void cancel(){cancelled=true;if(connection!=null)connection.disconnect();if(future!=null)future.cancel(true);}
+        Runnable release;
+        void cancel(){
+            cancelled=true;
+            HttpURLConnection active=connection;
+            if(release!=null)release.run();
+            if(future!=null)future.cancel(release==null);
+            if(active!=null)disconnects.execute(()->{try{active.disconnect();}catch(RuntimeException ignored){}});
+        }
     }
     private final ExecutorService workers=Executors.newFixedThreadPool(4);
     private final ExecutorService prefetchers=Executors.newFixedThreadPool(2);
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final AtomicInteger prefetchGeneration=new AtomicInteger();
+    private static final ExecutorService disconnects=Executors.newSingleThreadExecutor();
+    private final Map<String,Transfer> pending=new HashMap<>();
+    private final Object transfers=new Object();
+    private final class Transfer {
+        final Request wire=new Request();
+        final Set<Request> readers=new HashSet<>();
+        final FutureTask<File> task;
+        boolean ahead;
+        Transfer(String path){
+            task=new FutureTask<File>(()->download(path,wire)){
+                @Override protected void done(){
+                    synchronized(transfers){pending.remove(path,Transfer.this);}
+                }
+            };
+            wire.future=task;
+        }
+        void dropIfUnused(){
+            if(!ahead&&readers.isEmpty())wire.cancel();
+        }
+    }
+
+    private File download(String path,Request wire) throws Exception {
+        File target=new File(cache,ReaderPolicy.hash(path));
+        if(target.isFile())return target;
+        if(wire.cancelled||closed)throw new IOException("cancelled");
+        File partial=fetchNetworkToPartial(path,wire);
+        try{
+            validateImage(partial);
+            synchronized(ReaderImages.class){
+                if(closed||wire.cancelled)throw new IOException("cancelled");
+                if(!target.exists()&&!partial.renameTo(target))throw new IOException("cache rename failed");
+            }
+            trim(target);
+            return target;
+        }finally{partial.delete();}
+    }
+    private Transfer attach(String path,Request request){
+        synchronized(transfers){
+            if(closed)throw new IllegalStateException("closed");
+            Transfer t=pending.computeIfAbsent(path,Transfer::new);
+            t.readers.add(request);
+            request.release=()->{
+                synchronized(transfers){if(t.readers.remove(request))t.dropIfUnused();}
+            };
+            return t;
+        }
+    }
     private final ConcurrentHashMap<String,String> failures=new ConcurrentHashMap<>();
     private final File cache;
     private final ReaderSource source;
@@ -35,34 +88,69 @@ final class ReaderImages implements AutoCloseable {
 
     ReaderImages(Context context,ReaderSource source){this.context=context.getApplicationContext();this.source=source;cache=MobileStoragePaths.cacheDir(this.context,ROOT+"/"+source.scope());}
 
+    // Preview never calls load(): a miss must not download, evict or update a page.
+    Bitmap cachedPreview(String path) {
+        if(closed||path==null||path.isEmpty())return null;
+        try{
+            File f;
+            if(path.startsWith("file:///"))f=new File(Uri.parse(path).getPath());
+            else if(isLocal(path))return null;
+            else f=new File(cache,ReaderPolicy.hash(path));
+            if(!f.isFile())return null;
+            BitmapFactory.Options opt=new BitmapFactory.Options();
+            opt.inJustDecodeBounds=true;
+            BitmapFactory.decodeFile(f.getPath(),opt);
+            if(closed||Thread.currentThread().isInterrupted()||opt.outWidth<=0||opt.outHeight<=0)return null;
+            opt.inJustDecodeBounds=false;
+            opt.inSampleSize=previewSample(opt.outWidth,opt.outHeight);
+            return BitmapFactory.decodeFile(f.getPath(),opt);
+        }catch(RuntimeException|OutOfMemoryError ignored){return null;}
+    }
+    static int previewSample(int w,int h){
+        int n=1;
+        while(Math.max(w,h)/n>384)n*=2;
+        return n;
+    }
     Request load(String path,int width,Callback callback){
         Request request=new Request();
+        Transfer shared=isLocal(path)?null:attach(path,request);
         request.future=workers.submit(()->{
             if(isLocal(path)){
                 try{Bitmap bitmap=decodeLocal(path,width);if(bitmap==null)throw new IOException("decode failed");failures.remove(path);if(request.cancelled||closed){bitmap.recycle();return;}main.post(()->{if(!request.cancelled&&!closed)callback.complete(bitmap);else bitmap.recycle();});}
                 catch(Exception|OutOfMemoryError e){String reason=failureReason(e);failures.put(path,reason);main.post(()->{if(!request.cancelled&&!closed){Toast.makeText(context,LocalizedText.ui("图片读取失败 · ")+reason,Toast.LENGTH_LONG).show();callback.failed();}});}
                 return;
             }
-            File target=new File(cache,ReaderPolicy.hash(path));File partial=null;
             try{
-                if(!target.isFile()){partial=fetchNetworkToPartial(path,request);validateImage(partial);synchronized(ReaderImages.class){if(!target.exists()&&!partial.renameTo(target))throw new IOException("cache rename failed");}}
+                // Promote queued work; FutureTask.run is a no-op for an active transfer.
                 if(request.cancelled||closed)return;
-                Bitmap bitmap=decodeFile(target,width);if(bitmap==null){target.delete();throw new IOException("decode failed");}failures.remove(path);target.setLastModified(System.currentTimeMillis());main.post(()->{if(!request.cancelled&&!closed)callback.complete(bitmap);else bitmap.recycle();});trim(target);
-            }catch(Exception|OutOfMemoryError e){String reason=failureReason(e);failures.put(path,reason);main.post(()->{if(!request.cancelled&&!closed){Toast.makeText(context,LocalizedText.ui("图片读取失败 · ")+reason,Toast.LENGTH_LONG).show();callback.failed();}});}
-            finally{if(partial!=null)partial.delete();}
+                shared.task.run();
+                File target=shared.task.get();
+                if(request.cancelled||closed)return;
+                Bitmap bitmap=decodeFile(target,width);if(bitmap==null){target.delete();throw new IOException("decode failed");}failures.remove(path);target.setLastModified(System.currentTimeMillis());main.post(()->{if(!request.cancelled&&!closed)callback.complete(bitmap);else bitmap.recycle();});
+            }catch(Exception|OutOfMemoryError e){if(request.cancelled||closed)return;String reason=failureReason(e instanceof ExecutionException?e.getCause():e);failures.put(path,reason);main.post(()->{if(!request.cancelled&&!closed){Toast.makeText(context,LocalizedText.ui("图片读取失败 · ")+reason,Toast.LENGTH_LONG).show();callback.failed();}});}
+            finally{request.release.run();}
         });
         return request;
     }
 
     void prefetch(List<String> paths){
-        final int generation=prefetchGeneration.incrementAndGet();
-        for(String path:paths){
-            if(path==null||path.isEmpty()||isLocal(path))continue;
-            File target=new File(cache,ReaderPolicy.hash(path));if(target.isFile())continue;
-            prefetchers.submit(()->{if(closed||generation!=prefetchGeneration.get())return;Request request=new Request();File partial=null;try{partial=fetchNetworkToPartial(path,request);if(closed||generation!=prefetchGeneration.get())return;validateImage(partial);synchronized(ReaderImages.class){if(!target.exists()&&!partial.renameTo(target))throw new IOException("cache rename failed");}target.setLastModified(System.currentTimeMillis());trim(target);}catch(Exception ignored){}finally{if(partial!=null)partial.delete();}});
+        synchronized(transfers){
+            if(closed)return;
+            Set<String> wanted=new LinkedHashSet<>(paths);
+            for(Map.Entry<String,Transfer> e:new ArrayList<>(pending.entrySet())){
+                Transfer t=e.getValue();
+                t.ahead=wanted.remove(e.getKey());
+                t.dropIfUnused();
+            }
+            for(String path:wanted){
+                if(path==null||path.isEmpty()||isLocal(path))continue;
+                Transfer t=new Transfer(path);
+                pending.put(path,t);
+                t.ahead=true;
+                prefetchers.execute(t.task);
+            }
         }
     }
-
     String failureDetail(String path){String value=failures.get(path);return value==null||value.isEmpty()?"暂时无法读取":value;}
     String diagnose(String path){if(source instanceof EhReaderSource)return ((EhReaderSource)source).diagnose(path);return "当前来源没有额外诊断信息";}
 
@@ -114,5 +202,12 @@ final class ReaderImages implements AutoCloseable {
     private static long bytes(File file){if(file==null||!file.exists())return 0;if(file.isFile())return file.length();long total=0;File[] children=file.listFiles();if(children!=null)for(File child:children)total+=bytes(child);return total;}
     static void clearCache(Context context){delete(new File(MobileStoragePaths.cacheRoot(context),ROOT));}
     private static void delete(File file){if(file==null||!file.exists())return;if(file.isDirectory()){File[] children=file.listFiles();if(children!=null)for(File child:children)delete(child);}file.delete();}
-    public void close(){closed=true;prefetchGeneration.incrementAndGet();workers.shutdownNow();prefetchers.shutdownNow();}
+    public synchronized void close(){
+        closed=true;
+        synchronized(transfers){
+            for(Transfer t:new ArrayList<>(pending.values()))t.wire.cancel();
+            pending.clear();
+        }
+        workers.shutdownNow();prefetchers.shutdownNow();
+    }
 }

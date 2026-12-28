@@ -5,14 +5,14 @@ const root='mobile/android-alpha2/'
 const read=(p:string)=>fs.readFileSync(root+p,'utf8')
 
 describe('Android onboarding contracts',()=>{
-  it('keeps versioned onboarding state with session-only Later and persistent Skip/Complete',()=>{
+  it('keeps versioned onboarding state with week-long Later and persistent Skip/Complete',()=>{
     const store=read('app/src/main/java/com/picalibrary/android/OnboardingStore.java')
     expect(store).toContain('CURRENT_VERSION=2')
-    expect(store).toContain('static boolean sessionDismissed=false')
-    expect(store).toContain('static void later(){sessionDismissed=true;}')
+    expect(store).toContain('static final long WEEK=7L*24*60*60*1000')
+    expect(store).toContain('putLong(DEFERRED,System.currentTimeMillis())')
     expect(store).toContain('putInt(DISMISSED,CURRENT_VERSION)')
     expect(store).toContain('putInt(COMPLETED,CURRENT_VERSION)')
-    expect(store).toContain('static void replay(){sessionDismissed=false;}')
+    expect(store).toContain('now-at>=WEEK')
   })
 
   it('uses vendored VSpot source without raising the Android SDK dependency',()=>{
@@ -34,7 +34,7 @@ describe('Android onboarding contracts',()=>{
     expect(tour).toContain('style.skipButtonText=activity.getString(R.string.onboarding_skip)')
     expect(tour).toContain('if(completed)activity.onboardingShowTab(0,()->showLibraryWorkflowTour(activity))')
     expect(tour).toContain('if(completed)activity.onboardingShowTab(1,()->showRecommendationWorkflowTour(activity))')
-    expect(tour).toContain('if(completed)activity.onboardingShowTab(3,()->showSettingsTour(activity))')
+    expect(tour).toContain('activity.onboardingShowTab(3,()->showSettingsTour(activity))')
     expect(tour).toContain('else handleSkip(activity)')
     expect(tour).toContain('OnboardingStore.complete(activity)')
     expect(tour).toContain('OnboardingStore.skip(activity)')
@@ -44,7 +44,7 @@ describe('Android onboarding contracts',()=>{
   it('keeps replay available in Settings even when automatic prompting is disabled',()=>{
     const activity=read('app/src/main/java/com/picalibrary/android/OnboardingSettingsActivity.java')
     const home=read('app/src/main/java/com/picalibrary/android/HomeActivity.java')
-    expect(activity).toContain('OnboardingStore.replay()')
+    expect(activity).toContain('putExtra("advancedGuide",advanced)')
     expect(activity).toContain('OnboardingStore.setAutoShow(this,checked)')
     expect(activity).toContain('putExtra("startOnboarding",true)')
     expect(home).toContain('OnboardingSettingsActivity.class')

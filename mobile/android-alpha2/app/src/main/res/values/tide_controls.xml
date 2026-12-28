@@ -1,0 +1,91 @@
+<resources>
+    <attr name="tideInk" format="color" />
+    <attr name="tidePanel" format="color" />
+    <attr name="tideText" format="color" />
+    <attr name="tideMuted" format="color" />
+    <style name="TideBaseMistLight">
+        <item name="tidePanel">#FFFFFF</item>
+        <item name="tideText">#152724</item>
+        <item name="tideMuted">#526563</item>
+    </style>
+    <style name="TideBaseMistDark">
+        <item name="tidePanel">#152532</item>
+        <item name="tideText">#EDF6F6</item>
+        <item name="tideMuted">#B2C5CD</item>
+    </style>
+    <style name="TideBasePaperLight">
+        <item name="tidePanel">#FFFAF0</item>
+        <item name="tideText">#34271D</item>
+        <item name="tideMuted">#665544</item>
+    </style>
+    <style name="TideBasePaperDark">
+        <item name="tidePanel">#2A221E</item>
+        <item name="tideText">#FFF1DC</item>
+        <item name="tideMuted">#D5C0AA</item>
+    </style>
+    <style name="TideBaseMonoLight">
+        <item name="tidePanel">#F6F6F6</item>
+        <item name="tideText">#191919</item>
+        <item name="tideMuted">#555555</item>
+    </style>
+    <style name="TideBaseMonoDark">
+        <item name="tidePanel">#141414</item>
+        <item name="tideText">#FAFAFA</item>
+        <item name="tideMuted">#C1C1C1</item>
+    </style>
+    <attr name="tideCurve" format="dimension" />
+    <style name="TideCrisp"><item name="tideCurve">8dp</item></style>
+    <style name="TideSoft"><item name="tideCurve">16dp</item></style>
+    <style name="TideRound"><item name="tideCurve">24dp</item></style>
+    <style name="TideDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">?attr/tideInk</item>
+        <item name="android:colorControlActivated">?attr/tideInk</item>
+        <item name="android:windowBackground">@drawable/tide_dialog</item>
+        <item name="android:colorBackground">?attr/tidePanel</item>
+        <item name="android:colorBackgroundFloating">?attr/tidePanel</item>
+        <item name="android:textColorPrimary">?attr/tideText</item>
+        <item name="android:textColorSecondary">?attr/tideMuted</item>
+    </style>
+    <style name="TideControlsLight">
+        <item name="android:alertDialogTheme">@style/TideDialogLight</item>
+        <item name="android:colorAccent">?attr/tideInk</item>
+        <item name="android:colorControlActivated">?attr/tideInk</item>
+        <item name="android:colorControlNormal">?attr/tideMuted</item>
+    </style>
+    <style name="TideJadeLight" parent="TideControlsLight">
+        <item name="tideInk">#006558</item>
+    </style>
+    <style name="TideRoseLight" parent="TideControlsLight">
+        <item name="tideInk">#942D51</item>
+    </style>
+    <style name="TideAmberLight" parent="TideControlsLight">
+        <item name="tideInk">#854912</item>
+    </style>
+    <style name="TideDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">?attr/tideInk</item>
+        <item name="android:colorControlActivated">?attr/tideInk</item>
+        <item name="android:windowBackground">@drawable/tide_dialog</item>
+        <item name="android:colorBackground">?attr/tidePanel</item>
+        <item name="android:colorBackgroundFloating">?attr/tidePanel</item>
+        <item name="android:textColorPrimary">?attr/tideText</item>
+        <item name="android:textColorSecondary">?attr/tideMuted</item>
+    </style>
+    <style name="TideControlsDark">
+        <item name="android:alertDialogTheme">@style/TideDialogDark</item>
+        <item name="android:colorAccent">?attr/tideInk</item>
+        <item name="android:colorControlActivated">?attr/tideInk</item>
+        <item name="android:colorControlNormal">?attr/tideMuted</item>
+    </style>
+    <style name="ReaderClassicDark" parent="TideControlsDark">
+        <item name="tideInk">#D0BCFF</item>
+    </style>
+    <style name="TideJadeDark" parent="TideControlsDark">
+        <item name="tideInk">#85E1D1</item>
+    </style>
+    <style name="TideRoseDark" parent="TideControlsDark">
+        <item name="tideInk">#FFB2C2</item>
+    </style>
+    <style name="TideAmberDark" parent="TideControlsDark">
+        <item name="tideInk">#FFCD87</item>
+    </style>
+</resources>

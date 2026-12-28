@@ -70,7 +70,7 @@ final class RecommendationEvidenceStore {
     ){
         String type=eventType==null?"":eventType.trim();
         if(!Arrays.asList("recommend_impression","recommend_detail_open","reader_complete").contains(type))return;
-        String id=comicId==null?"":comicId.trim();if(id.isEmpty())return;
+        String id=comicId==null?"":comicId.trim();if(id.isEmpty()||RecommendationSources.experimental(id,null))return;
         JSONObject row=new JSONObject();
         try{
             row.put("eventId",UUID.randomUUID().toString());
@@ -107,7 +107,7 @@ final class RecommendationEvidenceStore {
         for(int i=0;i<rows.length();i++){
             JSONObject raw=rows.optJSONObject(i);if(raw==null)continue;
             String eventId=raw.optString("eventId","").trim(),type=raw.optString("eventType","").trim(),comicId=raw.optString("comicId","").trim();
-            if(eventId.isEmpty()||known.contains(eventId)||comicId.isEmpty()||!Arrays.asList("recommend_impression","recommend_detail_open","reader_complete").contains(type))continue;
+            if(eventId.isEmpty()||known.contains(eventId)||comicId.isEmpty()||RecommendationSources.experimentalRow(raw)||!Arrays.asList("recommend_impression","recommend_detail_open","reader_complete").contains(type))continue;
             JSONObject row=new JSONObject();
             try{
                 row.put("eventId",eventId);row.put("eventType",type);row.put("comicId",comicId);
@@ -124,7 +124,7 @@ final class RecommendationEvidenceStore {
     static synchronized JSONArray dirtyPayload(Context c){
         JSONArray out=new JSONArray(),events=load(c);
         for(int i=0;i<events.length();i++){
-            JSONObject row=events.optJSONObject(i);if(row==null||!row.optBoolean("dirty",false))continue;
+            JSONObject row=events.optJSONObject(i);if(row==null||RecommendationSources.experimentalRow(row)||!row.optBoolean("dirty",false))continue;
             JSONObject wire=new JSONObject();
             try{
                 wire.put("eventId",row.optString("eventId",""));
@@ -137,11 +137,19 @@ final class RecommendationEvidenceStore {
         return out;
     }
 
-    static synchronized void clearDirty(Context c){
+    static synchronized void acknowledgeSent(Context c,JSONArray sent){
+        if(sent==null||sent.length()==0)return;
+        Set<String> ids=new LinkedHashSet<>();
+        for(int i=0;i<sent.length();i++){
+            JSONObject e=sent.optJSONObject(i);
+            if(e!=null&&!RecommendationSources.experimentalRow(e))ids.add(e.optString("eventId",""));
+        }
+        ids.remove("");
         JSONArray events=load(c);
         for(int i=0;i<events.length();i++){
             JSONObject row=events.optJSONObject(i);
-            if(row!=null)try{row.put("dirty",false);}catch(Exception ignored){}
+            if(row==null||RecommendationSources.experimentalRow(row)||!ids.contains(row.optString("eventId","")))continue;
+            try{row.put("dirty",false);}catch(org.json.JSONException ignored){}
         }
         save(c,events);
     }
@@ -154,7 +162,7 @@ final class RecommendationEvidenceStore {
         if(cachedRows!=null)return cachedRows;
         JSONArray events=load(c);ArrayList<EvidenceRow> out=new ArrayList<>();
         for(int i=0;i<events.length();i++){
-            JSONObject row=events.optJSONObject(i);if(row==null)continue;
+            JSONObject row=events.optJSONObject(i);if(row==null||RecommendationSources.experimentalRow(row))continue;
             out.add(new EvidenceRow(
                 row.optString("eventType",""),
                 row.optString("comicId",""),

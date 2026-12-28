@@ -1,0 +1,14 @@
+<resources>
+    <style name="ChaldeaDay" parent="TideControlsLight">
+        <item name="tidePanel">#FFFFFF</item>
+        <item name="tideInk">#614781</item>
+        <item name="tideText">#292543</item>
+        <item name="tideMuted">#605871</item>
+    </style>
+    <style name="ChaldeaNight" parent="TideControlsDark">
+        <item name="tidePanel">#23233A</item>
+        <item name="tideInk">#E5C3F7</item>
+        <item name="tideText">#F7F2FF</item>
+        <item name="tideMuted">#C4BDD7</item>
+    </style>
+</resources>

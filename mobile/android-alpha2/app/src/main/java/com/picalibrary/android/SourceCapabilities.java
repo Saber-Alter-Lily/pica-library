@@ -16,10 +16,11 @@ final class SourceCapabilities {
     static final Source PICA=new Source("pica","Pica","",Tier.CORE,true,false,true,false,true,true,true,false,false,true);
     static final Source EH=new Source("eh","E-Hentai","",Tier.CORE,true,true,false,false,true,true,true,true,true,true);
     static final Source EXH=new Source("exh","ExHentai","eh",Tier.OPTIONAL_CAPABILITY,true,true,false,true,true,true,false,true,true,false);
-    private static final Source[] VALUES={ALL,PICA,EH,EXH};
+    static final Source JM=new Source("jm","JM（测试）","",Tier.OPTIONAL_CAPABILITY,true,true,false,false,true,true,true,true,false,false);
+    private static final Source[] VALUES={ALL,PICA,EH,EXH,JM};
 
     private SourceCapabilities(){}
     static Source[] values(){return VALUES.clone();}
     static Source byId(String id){for(Source value:VALUES)if(value.id.equals(id))return value;return ALL;}
-    static String searchHint(Source source){if(source==PICA)return "搜索 Pica";if(source==EH)return "搜索 E-Hentai";if(source==EXH)return "搜索 ExHentai";return "搜索漫画、作者、标签";}
+    static String searchHint(Source source){if(source==JM)return "搜索 JM";if(source==PICA)return "搜索 Pica";if(source==EH)return "搜索 E-Hentai";if(source==EXH)return "搜索 ExHentai";return "搜索漫画、作者、标签";}
 }

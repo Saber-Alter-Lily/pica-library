@@ -9,6 +9,14 @@ import java.util.*;
 /** Separate app-private index. Never mutates favorites, catalog or reader progress. */
 final class ReaderRoundLedger extends SQLiteOpenHelper {
     private static ReaderRoundLedger instance;
+    // A reader can be destroyed before its parent resumes. Order receipts and
+    // inbox snapshots together, independent of cancellable chapter requests.
+    static final java.util.concurrent.Executor subscriptionIo =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    static void pageDisplayed(Context context,String id,int order){
+        Context app=context.getApplicationContext();
+        subscriptionIo.execute(()->get(app).openedChapter(id,order));
+    }
     static synchronized ReaderRoundLedger get(Context c){
         if(instance==null)instance=new ReaderRoundLedger(c.getApplicationContext());return instance;
     }

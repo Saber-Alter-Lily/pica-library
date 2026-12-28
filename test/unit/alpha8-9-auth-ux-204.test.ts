@@ -44,11 +44,13 @@ describe('Alpha8.9 authenticated Star UX and HTTP 204 hotfix', () => {
             'utf8'
         )
         expect(auth).not.toContain('app.startActivity(browser)')
-        expect(activity).toContain('!authInProgress')
-        expect(activity).toContain('showCodeDialog(userCode,uri)')
+        expect(activity).toContain('if(activeChallenge!=null)showChallenge(activeChallenge)')
+        expect(activity).toContain('pending.host=new java.lang.ref.WeakReference<>(this)')
         expect(activity).toContain('复制验证码')
-        expect(activity).toContain('setPositiveButton(LocalizedText.ui("打开 GitHub")')
-        expect(activity).toContain('copyCode(userCode)')
+        expect(activity).toContain('复制并打开 GitHub')
+        expect(activity).toContain('copyCode(pending.code)')
+        expect(activity).toContain('startActivity(verificationIntent(pending.uri))')
+        expect(activity).not.toContain('setNeutralButton(LocalizedText.ui("复制验证码")')
         expect(activity).not.toContain('Button open=Ui.button(this,"打开 GitHub"')
     })
 

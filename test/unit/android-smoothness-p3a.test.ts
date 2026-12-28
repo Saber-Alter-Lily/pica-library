@@ -15,7 +15,16 @@ describe('Android smoothness P3A', () => {
         )
         expect(cover).toContain('IN_FLIGHT.putIfAbsent(cacheKey,mine)')
         expect(cover).toContain('IN_FLIGHT.remove(cacheKey,mine)')
-        expect(cover).toContain('loadFuture(activity,entry).thenAccept')
+        // A linked card may scroll offscreen without a rebind. Its async loader must
+        // handle failures as well as successful results, without retrying stale views.
+        expect(cover).toContain('bindCard(activity,target,cover,entry,CoverRepository::loadFuture)')
+        expect(cover).toContain('cover.onVisibleDraw(view,()->attemptCard(')
+        expect(cover).toContain('if(!TitleCoverDrawable.visible(view))')
+        expect(cover).toContain('loader.load(owner.getApplicationContext(),entry).whenComplete(')
+        expect(cover).toContain('current.getDrawable()!=cover')
+        expect(cover).toContain('applyIfCurrent(current,cover,bitmap)')
+        expect(cover).toContain('retry<2')
+        expect(cover).toMatch(/LOCAL\.execute\([\s\S]*?diskHit\(app,cacheKey,true\)[\s\S]*?POOL\.execute\(/)
         const start = cover.indexOf('static void load(Activity activity')
         const end = cover.indexOf('static void prefetch(', start)
         const load = cover.slice(start, end)

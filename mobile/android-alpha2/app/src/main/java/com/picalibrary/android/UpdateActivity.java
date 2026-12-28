@@ -48,7 +48,10 @@ public final class UpdateActivity extends LocaleAwareActivity {
         DownloadState(boolean found,int status,int reason,long bytes,long total){this.found=found;this.status=status;this.reason=reason;this.bytes=bytes;this.total=total;}
     }
 
-    @Override public void onCreate(Bundle saved){super.onCreate(saved);Ui.applyWindow(this);downloadId=prefs().getLong(P_DOWNLOAD,-1);lastBytes=prefs().getLong(P_LAST_BYTES,-1);lastProgressAt=prefs().getLong(P_LAST_PROGRESS,0);render();register();check();}
+    @Override public void onCreate(Bundle saved){super.onCreate(saved);Ui.applyWindow(this);if(getPackageName().endsWith(".jmqa")){
+        render();
+        status.setText("JM 测试包 · 不参与正式更新");loading.setVisibility(View.GONE);action.setVisibility(View.GONE);return;
+    }downloadId=prefs().getLong(P_DOWNLOAD,-1);lastBytes=prefs().getLong(P_LAST_BYTES,-1);lastProgressAt=prefs().getLong(P_LAST_PROGRESS,0);render();register();check();}
     private android.content.SharedPreferences prefs(){return getSharedPreferences(PREFS,MODE_PRIVATE);}
     private Button button(String label,View.OnClickListener click){return Ui.button(this,label,click,false);}
 

@@ -44,40 +44,52 @@ final class NativeRecommendationEngine {
     }
 
     static NativeRecommendationStore.Snapshot build(Context context,Progress progress,Control control) throws Exception {
+        return build(context,progress,control,false);
+    }
+
+    static NativeRecommendationStore.Snapshot build(Context context,Progress progress,Control control,boolean localOnly) throws Exception {
         control.checkpoint();
-        Context app=context.getApplicationContext();PicaClient client=new PicaClient(app);MobileTagRegistry registry=MobileTagRegistry.load(app);boolean picaConfigured=PicaClient.available(app);PortableRecommendationPackageStore.Snapshot portable=PortableRecommendationPackageStore.load(app);JSONObject policyState=RecommendationPolicyStore.snapshot(app);
+        Context app=context.getApplicationContext();PicaClient client=new PicaClient(app);MobileTagRegistry registry=MobileTagRegistry.load(app);boolean picaConfigured=!localOnly&&PicaClient.available(app);PortableRecommendationPackageStore.Snapshot portable=PortableRecommendationPackageStore.load(app);JSONObject policyState=RecommendationPolicyStore.snapshot(app);
+        if(localOnly&&!portable.available())throw new NoUnseenWorks();
+        RecommendationPageReceipt.flush();
         NativeRecommendationStore.Snapshot previous=NativeRecommendationStore.load(app);
         JSONObject requested=policyState.optJSONObject("sessionIntent");
-        String token=requested!=null&&"TARGET".equals(requested.optString("mode"))?requested.optString("updatedAt")+"|"+requested.optString("targetType")+"|"+requested.optString("key"):"";
+        String token=RecommendationPolicyStore.targetToken(requested);
         if(!token.isEmpty()&&token.equals(previous.consumedTarget)){policyState.remove("sessionIntent");token="";}
-        emit(progress,"正在同步 Pica / E-H 收藏画像",0,2);control.checkpoint();if(picaConfigured)try{PicaFavoriteQuickSync.Result sync=PicaFavoriteQuickSync.sync(app,client,(phase,done,total)->{control.checkpoint();emit(progress,phase,done,total);});if(!sync.observed.isEmpty())UnifiedPicaCatalogSync.mergeAll(app,sync.observed);}catch(InterruptedException stopped){throw stopped;}catch(Exception ignored){}emit(progress,"正在同步 Pica / E-H 收藏画像",1,2);control.checkpoint();
-        if(EhClient.accountAvailable(app))try{EhFavoriteSync ehSync=new EhClient(app).favoritesSnapshot((phase,done,total)->{control.checkpoint();emit(progress,phase,done,total);});UnifiedEhCatalogSync.mergeAll(app,ehSync.comics);EhFavoriteStore.replaceRemote(app,ehSync);}catch(InterruptedException stopped){throw stopped;}catch(Exception ignored){}emit(progress,"正在同步 Pica / E-H 收藏画像",2,2);
-        UnifiedCatalogStore.Snapshot knownFavorites=UnifiedCatalogStore.reconcileLocalReferences(app);List<PicaClient.Comic> favorites=new ArrayList<>();for(UnifiedCatalogStore.Entry known:knownFavorites.byId.values())if((known.favorite||RecommendationFeedbackStore.isLiked(app,known.id))&&!RecommendationFeedbackStore.isDisliked(app,known.id)&&!RecommendationPolicyStore.tasteExcluded(app,known.id)){if("eh".equals(known.providerId))favorites.add(ehCatalogFavorite(known));else favorites.add(catalogSeed(known));}
+        if(!localOnly){
+            emit(progress,"正在同步 Pica / E-H 收藏画像",0,2);control.checkpoint();if(picaConfigured)try{PicaFavoriteQuickSync.Result sync=PicaFavoriteQuickSync.sync(app,client,(phase,done,total)->{control.checkpoint();emit(progress,phase,done,total);});if(!sync.observed.isEmpty())UnifiedPicaCatalogSync.mergeAll(app,sync.observed);}catch(InterruptedException stopped){throw stopped;}catch(Exception ignored){}emit(progress,"正在同步 Pica / E-H 收藏画像",1,2);control.checkpoint();
+            if(EhClient.accountAvailable(app))try{EhFavoriteSync ehSync=new EhClient(app).favoritesSnapshot((phase,done,total)->{control.checkpoint();emit(progress,phase,done,total);});UnifiedEhCatalogSync.mergeAll(app,ehSync.comics);EhFavoriteStore.replaceRemote(app,ehSync);}catch(InterruptedException stopped){throw stopped;}catch(Exception ignored){}emit(progress,"正在同步 Pica / E-H 收藏画像",2,2);
+        }else emit(progress,"正在读取本机收藏和已同步候选",0,1);
+        UnifiedCatalogStore.Snapshot knownFavorites=UnifiedCatalogStore.reconcileLocalReferences(app);List<PicaClient.Comic> favorites=new ArrayList<>();for(UnifiedCatalogStore.Entry known:knownFavorites.byId.values())if(!RecommendationSources.experimental(known)&&(known.favorite||RecommendationFeedbackStore.isLiked(app,known.id))&&!RecommendationFeedbackStore.isDisliked(app,known.id)&&!RecommendationPolicyStore.tasteExcluded(app,known.id)){if("eh".equals(known.providerId))favorites.add(ehCatalogFavorite(known));else favorites.add(catalogSeed(known));}
         LinkedHashMap<String,PicaClient.Comic> favoriteById=new LinkedHashMap<>();for(PicaClient.Comic comic:favorites)if(comic!=null&&!comic.id.isEmpty())favoriteById.put(comic.id,comic);favorites=new ArrayList<>(favoriteById.values());
 
-        EhSemanticStore.Snapshot ehSemantics=EhSemanticStore.load(app);EhTagTranslationStore translations=EhTagTranslationStore.load(app);EhTagTranslationStore.scheduleUpdate(app,null);
+        EhSemanticStore.Snapshot ehSemantics=EhSemanticStore.load(app);EhTagTranslationStore translations=EhTagTranslationStore.load(app);if(!localOnly)EhTagTranslationStore.scheduleUpdate(app,null);
         emit(progress,"正在构建本机 V3 兴趣画像",0,favorites.size());Map<String,Integer> authorCounts=new HashMap<>();Map<String,String> authorLabels=new HashMap<>();Map<String,Interest> interests=new LinkedHashMap<>();int seen=0;
         for(PicaClient.Comic comic:favorites){control.checkpoint();String authorKey=ReaderRoundPlanner.author(comic.author);if(!authorKey.isEmpty()){authorCounts.put(authorKey,authorCounts.getOrDefault(authorKey,0)+1);authorLabels.putIfAbsent(authorKey,comic.author);}Set<String> perComic=new HashSet<>();for(UnifiedInterestResolver.Signal signal:UnifiedInterestResolver.resolve(comic,registry,ehSemantics,translations)){if(!signal.eligible)continue;String key=signal.facet+"\u0000"+signal.key;if(!perComic.add(key))continue;Interest interest=interests.get(key);if(interest==null){interest=new Interest(signal);interests.put(key,interest);}else interest.absorb(signal);interest.comicIds.add(comic.id);}seen++;emit(progress,"正在构建本机 V3 兴趣画像",seen,favorites.size());}
         RecommendationPageReceipt.flush();ReaderRoundLedger ledger=ReaderRoundLedger.get(app);
+        RecommendationFeedbackStore.rememberLegacyLikes(app,previous,knownFavorites,portable);
         ReaderRoundPlanner.Profile taste=readerProfile(app,knownFavorites,portable,policyState);
         JSONObject target=policyState.optJSONObject("sessionIntent");
         boolean named=target!=null&&"TARGET".equals(target.optString("mode"))&&!target.optString("key").isEmpty();
         String focus=named?"":taste.focus(previous.focusHistory);
         List<String> authorSeeds=ReaderRoundPlanner.creatorSeeds(authorCounts,taste.familiar,ledger.following().keySet(),previous.creatorQueries,ledger.clocks(),3);
         Set<String> attemptedCreators=new HashSet<>();int nextOrdinal=previous.readerOrdinal+1;
-        Set<String> previouslyShown=ledger.shown(),shownWorks=ledger.shownWorks(),following=ledger.following().keySet();
-        for(String upload:previouslyShown)shownWorks.add(ReaderRoundPlanner.work(upload,portable.workId(upload)));
+        Set<String> excludedAtRecall=seenExclusions(app,ledger,portable,policyState);
+        Set<String> following=ledger.following().keySet();
         Map<String,Integer> authorClocks=ledger.clocks();
         Map<String,PortableRecommendationPackageStore.Candidate> synced=new HashMap<>();for(PortableRecommendationPackageStore.Candidate c:portable.candidates)synced.put(c.comicId,c);
         java.util.function.Predicate<PicaClient.Comic> withheld=c->{
-            if(previouslyShown.contains(c.id)||shownWorks.contains(ReaderRoundPlanner.work(c.id,portable.workId(c.id)))||RecommendationPolicyStore.blocked(policyState,c))return true;
+            if(RecommendationSources.experimental(c.id,null))return true;
+            UnifiedCatalogStore.Entry local=knownFavorites.byId.get(c.id);
+            if(local!=null&&RecommendationSources.experimental(local))return true;
+            if(excludedAtRecall.contains("upload:"+c.id)||excludedAtRecall.contains(ReaderRoundPlanner.work(c.id,portable.workId(c.id)))||RecommendationPolicyStore.blocked(policyState,c))return true;
             String by=ReaderRoundPlanner.author(candidateAuthor(c,knownFavorites,synced));
             return by.isEmpty()||following.contains(by)||(!taste.familiar.contains(by)&&authorClocks.getOrDefault(by,-100)>=nextOrdinal-ReaderRoundPlanner.REST);
         };
         List<Intent> priority=buildExplicitIntents(policyState);
         if(!focus.isEmpty())for(Interest x:interests.values()){
             String topic=focus.substring(2);
-            if(("FANDOM_IP".equals(x.facet)||highUtility(x.utility))&&(topic.equals(ReaderRoundPlanner.normalize(x.observedLabel))||topic.equals(ReaderRoundPlanner.normalize(x.label)))){
+            if(("FANDOM_IP".equals(x.facet)||highUtility(x.utility))&&(topic.equals(TagVocabulary.tasteKey(x.observedLabel))||topic.equals(TagVocabulary.tasteKey(x.label)))){
                 Intent i=new Intent("ROUND_FOCUS:"+x.key,"SEMANTIC_ANCHOR",x.label,"");addIntentQuery(i,x);priority.add(0,i);break;
             }
         }
@@ -86,9 +98,9 @@ final class NativeRecommendationEngine {
         routes.sort(Comparator.comparingInt(r->r.intentId.equals(namedId)?0:r.intentId.startsWith("ROUND_FOCUS:")?1:2));
         if(routes.isEmpty()&&!portable.available())throw new IllegalStateException("当前没有收藏画像或正向初始偏好。请到“推荐与画风 → 人工调整”添加标签，并设置为 6–10 后重新生成推荐。");
 
-        LinkedHashMap<String,Candidate> candidates=new LinkedHashMap<>();int requests=0,ehRequests=0,exhRequests=0,consecutivePicaFailures=0,successfulRoutes=0;boolean picaDisabledForRun=false;final int EH_MAX_REQUESTS=4,EXH_MAX_REQUESTS=2;EhClient ehClient=new EhClient(app);EhCapabilityStore.Snapshot exhCapability=EhClient.accountAvailable(app)?EhCapabilityStore.refresh(app,false):EhCapabilityStore.load(app);boolean exhAvailable=exhCapability.available();List<EhClient.Comic> ehDiscovered=new ArrayList<>();Set<String> allFavoriteIds=new HashSet<>(favoriteById.keySet());for(UnifiedCatalogStore.Entry known:UnifiedCatalogStore.load(app).byId.values())if(known.favorite||known.phoneDownloaded||known.desktopDownloaded||known.inShelf||known.remoteAvailable)allFavoriteIds.add(known.id);allFavoriteIds.addAll(RecommendationFeedbackStore.feedbackIds(app));
-        emit(progress,"正在从 Pica + E-H 召回候选",0,NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS);
-        for(int page=1;page<=NativeRecommendationPolicy.MAX_PAGE&&requests<NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS&&candidates.size()<NativeRecommendationPolicy.TARGET_POOL;page++){
+        LinkedHashMap<String,Candidate> candidates=new LinkedHashMap<>();int requests=0,ehRequests=0,exhRequests=0,consecutivePicaFailures=0,successfulRoutes=0;boolean picaDisabledForRun=false;final int EH_MAX_REQUESTS=4,EXH_MAX_REQUESTS=2;EhClient ehClient=new EhClient(app);EhCapabilityStore.Snapshot exhCapability=!localOnly&&EhClient.accountAvailable(app)?EhCapabilityStore.refresh(app,false):EhCapabilityStore.load(app);boolean exhAvailable=exhCapability.available();List<EhClient.Comic> ehDiscovered=new ArrayList<>();Set<String> allFavoriteIds=new HashSet<>(favoriteById.keySet());for(UnifiedCatalogStore.Entry known:UnifiedCatalogStore.load(app).byId.values())if(known.favorite||known.phoneDownloaded||known.desktopDownloaded||known.inShelf||known.remoteAvailable)allFavoriteIds.add(known.id);allFavoriteIds.addAll(RecommendationFeedbackStore.feedbackIds(app));
+        if(!localOnly)emit(progress,"正在从 Pica + E-H 召回候选",0,NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS);
+        for(int page=1;!localOnly&&page<=NativeRecommendationPolicy.MAX_PAGE&&requests<NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS&&candidates.size()<NativeRecommendationPolicy.TARGET_POOL;page++){
             for(Route route:routes){control.checkpoint();if(requests>=NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS||candidates.size()>=NativeRecommendationPolicy.TARGET_POOL)break;if(page>1&&"RELATED".equals(route.type))continue;
                 if(route.intentId.startsWith("CREATOR:")&&((picaConfigured&&!picaDisabledForRun)||(page==1&&ehRequests<EH_MAX_REQUESTS)))attemptedCreators.add(route.intentId.substring(8));
                 if(picaConfigured&&!picaDisabledForRun&&!("RELATED".equals(route.type)&&route.seed.startsWith("eh:"))){try{control.checkpoint();List<PicaClient.Comic> docs="RELATED".equals(route.type)?client.related(route.seed):client.search(route.query,page,"ld",Collections.emptyList()).comics;requests++;successfulRoutes++;consecutivePicaFailures=0;addCandidates(candidates,allFavoriteIds,withheld,registry,docs,route,(page-1)*20);}catch(Exception e){requests++;consecutivePicaFailures++;if(consecutivePicaFailures>=3){picaDisabledForRun=true;emit(progress,"Pica 网络连续失败，本轮停止 Pica 召回并继续其他来源",requests,NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS);}else emit(progress,"部分 Pica 召回路线失败，继续其他路线",requests,NativeRecommendationPolicy.MAX_PROVIDER_REQUESTS);}}
@@ -127,14 +139,14 @@ final class NativeRecommendationEngine {
             PortableRecommendationPackageStore.Candidate remote=synced.get(c.id);
             String author=candidateAuthor(c,knownFavorites,synced);
             List<String> terms=new ArrayList<>(c.tags);terms.addAll(c.categories);
-            boolean focusMatch=focus.length()>2&&terms.stream().anyMatch(t->ReaderRoundPlanner.normalize(t).equals(focus.substring(2)));
-            boolean targetMatch=named&&RecommendationPolicyStore.matches(c,target.optString("targetType"),target.optString("key"));
+            boolean focusMatch=focus.length()>2&&terms.stream().anyMatch(t->TagVocabulary.tasteKey(t).equals(focus.substring(2)));
+            boolean targetMatch=named&&RecommendationPolicyStore.matchesTarget(c,target.optString("targetType"),target.optString("key"));
             boolean explicitPositive=value.candidate.intentIds.stream().anyMatch(s->s.startsWith("V5_EXPLICIT:"));
             Double view=visualLive&&remote!=null&&remote.visualAvailable?portable.visualAdjustment(c.id,visualStrength):null;
             choices.add(new ReaderRoundPlanner.Pick(c.id,ReaderRoundPlanner.work(c.id,portable.workId(c.id)),author,c.id.startsWith("eh:")?"eh":"pica",targetMatch,focusMatch,taste.fit(terms),explicitPositive||value.candidate.families.contains("RELATED"),c.totalLikes,value.score,view));byId.put(c.id,value);
         }
         RecommendationPageReceipt.flush();
-        Set<String> excluded=new HashSet<>(ledger.shownWorks());for(String id:ledger.shown()){excluded.add("upload:"+id);excluded.add(ReaderRoundPlanner.work(id,portable.workId(id)));}
+        Set<String> excluded=seenExclusions(app,ledger,portable,RecommendationPolicyStore.snapshot(app));
         for(String id:allFavoriteIds)excluded.add(ReaderRoundPlanner.work(id,portable.workId(id)));
         for(List<ReaderRoundPlanner.Pick> page:ReaderRoundPlanner.plan(choices,taste.familiar,ledger.following().keySet(),excluded,ledger.clocks(),snapshot.readerOrdinal)){
             control.checkpoint();List<NativeRecommendationStore.Item> items=new ArrayList<>();
@@ -146,23 +158,78 @@ final class NativeRecommendationEngine {
         if(snapshot.batches.isEmpty()&&successfulRoutes==0&&requests+ehRequests+exhRequests>0&&!portable.available())
             throw new java.io.IOException("来源未返回可用结果；已保留原推荐，请检查连接后重试。");
         if(snapshot.batches.isEmpty())throw new NoUnseenWorks();
-        control.checkpoint();NativeRecommendationStore.save(app,snapshot);RecommendationPolicyStore.markCacheBaseline(app);emit(progress,"手机原生 Recommendation V3 已更新",1,1);return snapshot;
+        control.checkpoint();NativeRecommendationStore.save(app,snapshot);RecommendationPolicyStore.consumeTarget(app,token);RecommendationPolicyStore.markCacheBaseline(app);emit(progress,"手机原生 Recommendation V3 已更新",1,1);return snapshot;
+    }
+
+    // A personal "read" mark excludes a work locally, but is not an impression,
+    // author cooldown, negative preference, or a pending Desktop mutation.
+    static Set<String> seenExclusions(Context app,ReaderRoundLedger ledger,
+            PortableRecommendationPackageStore.Snapshot portable,JSONObject policy){
+        Set<String> ids=new HashSet<>(ledger.shown());
+        ids.addAll(PersonalReadingMarks.seenWorks(app));
+        JSONArray seen=policy.optJSONArray("seenComicIds");
+        if(seen!=null)for(int i=0;i<seen.length();i++){
+            String id=seen.optString(i,"").trim();
+            if(!id.isEmpty())ids.add(id);
+        }
+        Set<String> excluded=new HashSet<>(ledger.shownWorks());
+        for(String id:ids){
+            excluded.add("upload:"+id);
+            String confirmed=portable.workId(id);
+            if(!confirmed.isEmpty())excluded.add(ReaderRoundPlanner.work(id,confirmed));
+        }
+        return excluded;
     }
 
     private static String candidateAuthor(PicaClient.Comic c,UnifiedCatalogStore.Snapshot known,Map<String,PortableRecommendationPackageStore.Candidate> synced){
-        UnifiedCatalogStore.Entry local=known.byId.get(c.id);PortableRecommendationPackageStore.Candidate remote=synced.get(c.id);
-        if(local!=null&&!ReaderRoundPlanner.author(local.displayAuthor()).isEmpty())return local.displayAuthor();
-        if(remote!=null&&!ReaderRoundPlanner.author(remote.canonicalAuthor).isEmpty())return remote.canonicalAuthor;
-        return c.author;
+        return resolvedAuthor(known.byId.get(c.id),synced.get(c.id),c.author);
     }
-    private static ReaderRoundPlanner.Profile readerProfile(Context app,UnifiedCatalogStore.Snapshot catalog,PortableRecommendationPackageStore.Snapshot portable,JSONObject policy){
+    private static String resolvedAuthor(UnifiedCatalogStore.Entry local,
+            PortableRecommendationPackageStore.Candidate remote,String fallback){
+        if(local!=null&&!ReaderRoundPlanner.author(local.displayAuthor()).isEmpty())return local.displayAuthor();
+        if(remote!=null&&!RecommendationSources.experimental(remote.comicId,remote.providerId)){
+            if(!ReaderRoundPlanner.author(remote.canonicalAuthor).isEmpty())return remote.canonicalAuthor;
+            if(ReaderRoundPlanner.author(fallback).isEmpty())return remote.author;
+        }
+        return fallback;
+    }
+    private static void addPositive(ReaderRoundPlanner.Profile taste,Context app,
+            PortableRecommendationPackageStore.Snapshot portable,String id,String author,
+            boolean favorite,boolean liked,List<String> labels){
+        String work=portable.workId(id);
+        boolean missingBinding=!portable.identityByComic.containsKey(id);
+        if(liked&&(missingBinding||ReaderRoundPlanner.author(author).isEmpty())){
+            RecommendationFeedbackStore.LikedIdentity saved=RecommendationFeedbackStore.likedIdentity(app,id);
+            if(saved!=null){
+                if(missingBinding)work=saved.work;
+                if(ReaderRoundPlanner.author(author).isEmpty())author=saved.author;
+            }
+        }
+        taste.add(author,ReaderRoundPlanner.work(id,work),favorite,liked,
+                liked&&RecommendationFeedbackStore.recentlyLiked(app,id),labels);
+    }
+    static ReaderRoundPlanner.Profile readerProfile(Context app,UnifiedCatalogStore.Snapshot catalog,PortableRecommendationPackageStore.Snapshot portable,JSONObject policy){
         ReaderRoundPlanner.Profile taste=new ReaderRoundPlanner.Profile();
         for(UnifiedCatalogStore.Entry e:catalog.byId.values()){
+            if(RecommendationSources.experimental(e))continue;
             boolean liked=RecommendationFeedbackStore.isLiked(app,e.id);
             if((!e.favorite&&!liked)||RecommendationFeedbackStore.isDisliked(app,e.id))continue;
             List<String> labels=new ArrayList<>(e.tags);labels.addAll(e.categories);
             if(RecommendationPolicyStore.tasteExcluded(policy,e.id))labels.clear();
-            taste.add(e.displayAuthor(),ReaderRoundPlanner.work(e.id,portable.workId(e.id)),e.favorite,liked,liked&&RecommendationFeedbackStore.recentlyLiked(app,e.id),labels);
+            String author=resolvedAuthor(e,portable.candidateById.get(e.id),e.displayAuthor());
+            addPositive(taste,app,portable,e.id,author,e.favorite,liked,labels);
+        }
+        // A synced title can receive a like before it has a local catalog entry.
+        // Use only explicit feedback, never the whole reservoir as taste evidence.
+        for(String id:RecommendationFeedbackStore.feedbackIds(app)){
+            if(catalog.byId.containsKey(id)||!RecommendationFeedbackStore.isLiked(app,id))continue;
+            PortableRecommendationPackageStore.Candidate row=portable.candidateById.get(id);
+            if(RecommendationSources.experimental(id,row==null?null:row.providerId))continue;
+            List<String> labels=new ArrayList<>();
+            if(row!=null&&!RecommendationPolicyStore.tasteExcluded(policy,id)){
+                labels.addAll(row.tags);labels.addAll(row.categories);
+            }
+            addPositive(taste,app,portable,id,resolvedAuthor(null,row,row==null?"":row.author),false,true,labels);
         }
         return taste;
     }

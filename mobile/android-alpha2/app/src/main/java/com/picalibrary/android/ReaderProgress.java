@@ -89,6 +89,12 @@ final class ReaderProgress {
     private void ensureComicMetadata(String comic){
         String id=comic==null?"":comic;
         if(id.equals(historyComicId))return;
+        if(JmNative.isComic(id)){
+            UnifiedCatalogStore.Entry jm=JmNative.entry(id);
+            historyComicId=id;historyComicTitle=jm==null?"JM 漫画":jm.title;
+            historyComicAuthor=jm==null?"未知作者":jm.displayAuthor();historyComicProvider="jm";
+            return;
+        }
         historyComicId=id;historyComicTitle="漫画";historyComicAuthor="未知作者";historyComicProvider=EhClient.isEhId(id)?"eh":("pica".equals(source.kind())?"pica":"");
         UnifiedCatalogStore.Entry entry=UnifiedCatalogStore.load(context).byId.get(id);
         if(entry!=null){historyComicTitle=entry.title;historyComicAuthor=entry.displayAuthor();historyComicProvider=entry.providerId;}

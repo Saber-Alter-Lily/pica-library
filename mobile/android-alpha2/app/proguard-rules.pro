@@ -15,3 +15,16 @@
 
 # Never emit verbose shrinker diagnostics into the packaged app.
 -dontnote org.json.**
+
+# Keep the Android image SPI and JSON models. The core artifact also ships an
+# unused desktop-only AWT fallback; none of its java.desktop types exist here.
+-keep class io.github.jukomu.jmcomic.android.support.AndroidImageProcessor { *; }
+-keep interface io.github.jukomu.jmcomic.core.image.spi.ImageProcessor { *; }
+-keep class io.github.jukomu.jmcomic.api.model.** { *; }
+-keep class io.github.jukomu.jmcomic.core.model.** { *; }
+-dontwarn java.awt.Graphics2D
+-dontwarn java.awt.Image
+-dontwarn java.awt.image.BufferedImage
+-dontwarn java.awt.image.ImageObserver
+-dontwarn java.awt.image.RenderedImage
+-dontwarn javax.imageio.ImageIO

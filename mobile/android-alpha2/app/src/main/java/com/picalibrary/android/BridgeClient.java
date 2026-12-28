@@ -216,13 +216,13 @@ final class BridgeClient {
     static JSONObject syncRecommendationState(Context c) throws Exception{return syncRecommendationState(c,false,null);}
     static JSONObject syncRecommendationState(Context c,boolean recompute) throws Exception{return syncRecommendationState(c,recompute,null);}
     static JSONObject syncRecommendationState(Context c,boolean recompute,JSONArray resolutions) throws Exception {
-        JSONObject payload=RecommendationPolicyStore.syncPayload(c);
+        JSONObject payload=RecommendationFeedbackStore.forUpload(c);
         if(resolutions!=null)payload.put("resolutions",resolutions);
         payload.put("recompute",recompute);
         String mutationId=payload.optString("mutationId","");
         JSONObject response=new JSONObject(post(c,"/mobile/v1/recommendation/v5/sync",payload,recompute?180000:30000));
         if(response.optBoolean("requiresResolution",false))return response;
-        RecommendationPolicyStore.acknowledge(c,response,mutationId);
+        RecommendationPolicyStore.acknowledge(c,response,mutationId,payload.optJSONArray("feedback"),payload.optJSONArray("events"));
         try{recommendationPortablePackage(c,500);}catch(Exception ignored){}
         return response;
     }

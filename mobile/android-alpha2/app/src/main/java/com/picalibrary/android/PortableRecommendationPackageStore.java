@@ -181,6 +181,9 @@ final class PortableRecommendationPackageStore {
         if(candidates!=null)for(int i=0;i<candidates.length();i++){
             JSONObject row=candidates.optJSONObject(i);if(row==null)continue;
             String id=row.optString("comicId","").trim();if(id.isEmpty())continue;
+            // Sync is not permission to enable the experimental online source in recommendations.
+            String provider=row.optString("providerId","").trim().toLowerCase(java.util.Locale.ROOT);
+            if(RecommendationSources.experimental(id,provider))continue;
             JSONObject v=visual.get(id);
             Candidate candidate=new Candidate(
                 id,row.optString("providerId",""),row.optString("title",id),

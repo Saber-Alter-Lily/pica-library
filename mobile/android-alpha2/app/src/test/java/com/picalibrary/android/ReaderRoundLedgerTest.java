@@ -15,7 +15,7 @@ import static org.junit.Assert.*;
 
 /** App-private SQLite and atomic snapshot integration. All titles/IDs are synthetic. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=32)
+@Config(sdk=32,shadows=Api32WindowAudio.class)
 public class ReaderRoundLedgerTest {
     @Test public void explicitCacheOnlyDoesNotRequireOrSelectNetwork(){
         androidx.work.OneTimeWorkRequest task=NativeRecommendationJobs.cachedRequest();

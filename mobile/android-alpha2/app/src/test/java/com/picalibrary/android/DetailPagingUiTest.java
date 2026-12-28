@@ -17,7 +17,7 @@ import static org.junit.Assert.*;
 /** Real Android views in a blank sandbox. Drive the same completion callbacks as the provider,
  * without calling any provider, starting the app's background workers, or opening a real book. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk={32,35},application=Application.class,qualifiers="zh-rCN")
+@Config(sdk={32,35},shadows=Api32WindowAudio.class,application=Application.class,qualifiers="zh-rCN")
 public class DetailPagingUiTest {
     @Test public void darkMenusAreReaderOnlyAndNeverRecolorBookDetails(){
         Activity library=Robolectric.buildActivity(Activity.class).get();
@@ -37,9 +37,7 @@ public class DetailPagingUiTest {
         }
     }
     @Test public void firstPageNeverDisguisesAChapterJump(){
-        // The detached button uses a resumed activity; attaching a window also
-        // initializes an unrelated Bluetooth binder missing from API 32 shadows.
-        Activity a=Robolectric.buildActivity(Activity.class).create().start().resume().get();
+        Activity a=Robolectric.buildActivity(Activity.class).setup().get();
         Button b=new Button(a);
         List<BridgeClient.ChapterItem> chapters=Arrays.asList(
             new BridgeClient.ChapterItem("a","Sky",1,3),new BridgeClient.ChapterItem("b","River",2,1));
@@ -57,9 +55,7 @@ public class DetailPagingUiTest {
         assertEquals("Sky · 第一章",ReaderActivity.readerHeading("Sky","第一章",2));
     }
     @Test public void chapterEndReusesTheForwardButtonAndClearsItsTarget(){
-        // The detached button uses a resumed activity; attaching a window also
-        // initializes an unrelated Bluetooth binder missing from API 32 shadows.
-        Activity a=Robolectric.buildActivity(Activity.class).create().start().resume().get();
+        Activity a=Robolectric.buildActivity(Activity.class).setup().get();
         Button b=new Button(a);
         List<BridgeClient.ChapterItem> chapters=Arrays.asList(
                 new BridgeClient.ChapterItem("a","Sky",1,3),
